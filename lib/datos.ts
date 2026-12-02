@@ -1,0 +1,683 @@
+import { supabaseServer as sb } from "./supabase";
+
+/* ══════════════ Tipos ══════════════ */
+export interface Grupo { id: number; codigo: string; nombre: string; descripcion: string | null; fecha_inicio: string | null; fecha_fin: string | null; estado: string; }
+export interface Estudiante { id: number; cedula: string; nombres: string; apellido_paterno: string; apellido_materno: string | null; apellidos_nombres: string | null; telefono: string | null; correo: string | null; token: string; activo: boolean; grupo_id: number | null; }
+export interface Sesion { id: number; grupo_id: number; numero: number; codigo: string; tema: string | null; inicio: string; cierre_previsto: string | null; cerrada_at: string | null; estado: string; }
+export interface FilaAsistencia { id: number; sesion_id: number; estudiante_id: number; fecha_registro: string; estado: string; }
+
+export const nombreCompleto = (e: Estudiante) =>
+  [e.nombres, e.apellido_paterno, e.apellido_materno].filter(s => s && s.trim()).join(" ").replace(/\s+/g, " ").trim();
+
+/* ══════════════ Utilidades ══════════════ */
+export function error(mensaje: string, codigo = 400) { return { error: mensaje, codigo }; }
+
+const ALFABETO = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+function codigoAleatorio() {
+  return Array.from({ length: 6 }, () => ALFABETO[Math.floor(Math.random() * ALFABETO.length)]).join("");
+}
+
+export async function parametros(): Promise<Record<string, string>> {
+  const { data } = await sb.from("parametro").select("clave, valor");
+  return Object.fromEntries((data ?? []).map(p => [p.clave, p.valor]));
+}
+const num = (v: string | undefined, d: number) => { const n = parseFloat(v ?? ""); return isNaN(n) ? d : n; };
+
+export async function politica() {
+  const p = await parametros();
+  return {
+    umbral: num(p.UmbralHabilitacion, 80),
+    consecutivas: num(p.InasistenciasConsecutivasAlerta, 2),
+    totales: num(p.InasistenciasTotalesAlerta, 4),
+    margen: num(p.MargenProximoLimite, 5),
+    periodoInicio: p.PeriodoInicio ?? "2026-11-09",
+    periodoFin: p.PeriodoFin ?? "2027-01-20",
+    examen1: p.Examen1Fecha ?? "2026-12-18",
+    examen2: p.Examen2Fecha ?? "2027-01-20",
+  };
+}
+
+async function auditar(usuario: string, accion: string, detalle: string) {
+  await sb.from("auditoria").insert({ usuario, accion, detalle });
+}
+
+/* ══════════════ Grupos ══════════════ */
+export async function listarGrupos() {
+  const { data: grupos } = await sb.from("grupo").select("*").order("id");
+  const lista = [];
+  for (const g of grupos ?? []) {
+    const { count: est } = await sb.from("estudiante").select("id", { count: "exact", head: true }).eq("grupo_id", g.id).eq("activo", true);
+    const { count: ses } = await sb.from("sesion_clase").select("id", { count: "exact", head: true }).eq("grupo_id", g.id);
+    const { count: cer } = await sb.from("sesion_clase").select("id", { count: "exact", head: true }).eq("grupo_id", g.id).eq("estado", "Cerrada");
+    const { data: abierta } = await sb.from("sesion_clase").select("id").eq("grupo_id", g.id).eq("estado", "Abierta").limit(1).maybeSingle();
+    lista.push({ ...g, estudiantes: est ?? 0, sesiones: ses ?? 0, sesionesCerradas: cer ?? 0, sesionAbiertaId: abierta?.id ?? null });
+  }
+  return lista;
+}
+
+export async function crearGrupo(nombre: string, descripcion: string) {
+  if (nombre.trim().length < 2) return error("El nombre del grupo es obligatorio (mínimo 2 caracteres)");
+  let n = (await sb.from("grupo").select("id", { count: "exact", head: true })).count ?? 0;
+  n += 1;
+  let codigo = `G-${String(n).padStart(3, "0")}`;
+  while ((await sb.from("grupo").select("id").eq("codigo", codigo).maybeSingle()).data) {
+    n += 1; codigo = `G-${String(n).padStart(3, "0")}`;
+  }
+  const { data, err } = await insertar("grupo", {
+    codigo, nombre: nombre.trim(), descripcion: descripcion?.trim() || null,
+    fecha_inicio: new Date().toISOString().slice(0, 10), estado: "Activo",
+  });
+  if (err) return error(err);
+  await auditar("admin", "CrearGrupo", `Grupo ${nombre} (${codigo}) creado`);
+  return { grupo: data };
+}
+export const crearGrupoAction = crearGrupo;
+
+async function insertar(tabla: string, fila: Record<string, unknown>) {
+  const { data, error: err } = await sb.from(tabla).insert(fila).select().single();
+  return { data, err: err?.message ?? null };
+}
+
+export async function actualizarGrupo(id: number, nombre: string, descripcion: string) {
+  const { count: ses } = await sb.from("sesion_clase").select("id", { count: "exact", head: true }).eq("grupo_id", id);
+  if ((ses ?? 0) > 0) return error("No se puede modificar: el grupo tiene sesiones o asistencias registradas", 409);
+  const { error: err } = await sb.from("grupo").update({ nombre: nombre.trim(), descripcion: descripcion?.trim() || null }).eq("id", id);
+  if (err) return error(err.message);
+  await auditar("admin", "EditarGrupo", `Grupo ${id} actualizado`);
+  return { ok: true };
+}
+
+export async function cerrarGrupo(id: number) {
+  const { error: err } = await sb.from("grupo").update({ estado: "Cerrado" }).eq("id", id);
+  if (err) return error(err.message);
+  await auditar("admin", "CerrarGrupo", `Grupo ${id} cerrado`);
+  return { ok: true };
+}
+
+export async function eliminarGrupo(id: number) {
+  const { data: grupo } = await sb.from("grupo").select("*").eq("id", id).maybeSingle();
+  if (!grupo) return error("Grupo no encontrado", 404);
+  if (grupo.estado !== "Cerrado") return error("Solo se pueden eliminar grupos cerrados. Cierra el grupo primero.", 409);
+  const { data: sesiones } = await sb.from("sesion_clase").select("id").eq("grupo_id", id);
+  const ids = (sesiones ?? []).map(s => s.id);
+  if (ids.length) {
+    await sb.from("asistencia").delete().in("sesion_id", ids);
+    await sb.from("sesion_clase").delete().in("id", ids);
+  }
+  await sb.from("estudiante").update({ grupo_id: null }).eq("grupo_id", id);
+  await sb.from("grupo").delete().eq("id", id);
+  await auditar("admin", "EliminarGrupo", `Grupo ${grupo.nombre} (${grupo.codigo}) eliminado con ${ids.length} sesión(es); sus estudiantes quedaron sin grupo`);
+  return { ok: true };
+}
+
+/* ══════════════ Estudiantes (lista informativa) ══════════════ */
+const COMPUTABLES = ["Presente"];
+
+export async function conteoEstudiante(estudianteId: number) {
+  const { data: e } = await sb.from("estudiante").select("grupo_id").eq("id", estudianteId).maybeSingle();
+  if (!e?.grupo_id) return { computo: 0, total: 0, pct: 0, elegible: false };
+  const { data: sesiones } = await sb.from("sesion_clase").select("id").eq("grupo_id", e.grupo_id).eq("estado", "Cerrada");
+  const ids = (sesiones ?? []).map(s => s.id);
+  if (!ids.length) return { computo: 0, total: 0, pct: 0, elegible: false };
+  const { data: filas } = await sb.from("asistencia").select("estado").in("sesion_id", ids).eq("estudiante_id", estudianteId);
+  const computo = (filas ?? []).filter(f => COMPUTABLES.includes(f.estado)).length;
+  const pct = Math.round((computo * 100 / ids.length) * 100) / 100;
+  const { umbral } = await politica();
+  return { computo, total: ids.length, pct, elegible: pct >= umbral };
+}
+
+export async function listarEstudiantes(grupoId: number) {
+  const { data } = await sb.from("estudiante").select("*").eq("grupo_id", grupoId).eq("activo", true)
+    .order("apellido_paterno").order("nombres");
+  const lista = [];
+  for (const e of data ?? []) {
+    const c = await conteoEstudiante(e.id);
+    lista.push({ ...e, nombre: nombreCompleto(e), ...c });
+  }
+  return lista;
+}
+
+export async function estudiantesSinGrupo() {
+  const { data } = await sb.from("estudiante").select("*").eq("activo", true).is("grupo_id", null)
+    .order("apellido_paterno").order("nombres");
+  return (data ?? []).map(e => ({ ...e, nombre: nombreCompleto(e) }));
+}
+
+export async function asignarGrupo(estudianteId: number, grupoId: number) {
+  const { data: e } = await sb.from("estudiante").select("*").eq("id", estudianteId).maybeSingle();
+  const { data: g } = await sb.from("grupo").select("*").eq("id", grupoId).maybeSingle();
+  if (!e || !g) return error("Estudiante o grupo no encontrado", 404);
+  const { error: err } = await sb.from("estudiante").update({ grupo_id: grupoId }).eq("id", estudianteId);
+  if (err) return error(err.message);
+  await auditar("admin", "AsignarGrupo", `${nombreCompleto(e)} (${e.cedula}) asignado al grupo ${g.nombre} (${g.codigo})`);
+  return { ok: true };
+}
+
+/* ══════════════ Sesiones ══════════════ */
+async function codigoUnicoSesion() {
+  while (true) {
+    const codigo = codigoAleatorio();
+    const { data } = await sb.from("sesion_clase").select("id").eq("codigo", codigo).maybeSingle();
+    if (!data) return codigo;
+  }
+}
+
+export async function crearSesion(grupoId: number, tema: string, duracionMin: number, fechaHora?: string) {
+  const { data: grupo } = await sb.from("grupo").select("*").eq("id", grupoId).maybeSingle();
+  if (!grupo) return error("Grupo no encontrado", 404);
+  if (grupo.estado !== "Activo") return error("El grupo está cerrado", 409);
+  if (duracionMin < 5 || duracionMin > 480) return error("La duración debe estar entre 5 y 480 minutos");
+
+  const programada = !!fechaHora;
+  const inicio = programada ? new Date(fechaHora!) : new Date();
+  if (programada && inicio.getTime() <= Date.now()) return error("La fecha y hora de la sesión debe ser en el futuro");
+  const fin = new Date(inicio.getTime() + duracionMin * 60000);
+
+  // Solo se rechaza si la ventana coincide (solapa) con otra sesión abierta o programada.
+  const { data: activas } = await sb.from("sesion_clase").select("id, inicio, cierre_previsto, estado")
+    .eq("grupo_id", grupoId).in("estado", ["Abierta", "Programada"]);
+  const solapa = (activas ?? []).some(s => inicio < new Date(s.cierre_previsto ?? s.inicio) && new Date(s.inicio) < fin);
+  if (solapa) return error("La fecha y hora indicadas coinciden con otra sesión programada o abierta del grupo", 409);
+
+  const { count } = await sb.from("sesion_clase").select("id", { count: "exact", head: true }).eq("grupo_id", grupoId);
+  const { data: sesion, err } = await insertar("sesion_clase", {
+    grupo_id: grupoId, numero: (count ?? 0) + 1, codigo: await codigoUnicoSesion(),
+    tema: tema?.trim() || null, inicio: inicio.toISOString(), cierre_previsto: fin.toISOString(),
+    estado: programada ? "Programada" : "Abierta",
+  });
+  if (err) return error(err);
+  return { sesion, grupo: grupo.nombre };
+}
+
+export async function abrirSesion(id: number) {
+  const { data: s } = await sb.from("sesion_clase").select("*").eq("id", id).maybeSingle();
+  if (!s) return error("Sesión no encontrada", 404);
+  if (s.estado !== "Programada") return error("Solo se pueden abrir sesiones programadas", 409);
+  const { data: otras } = await sb.from("sesion_clase").select("id").eq("grupo_id", s.grupo_id).eq("estado", "Abierta").neq("id", id);
+  if ((otras ?? []).length) return error("Ya existe una sesión abierta para este grupo", 409);
+  const duracion = s.cierre_previsto ? Math.max(5, Math.round((new Date(s.cierre_previsto).getTime() - new Date(s.inicio).getTime()) / 60000)) : 60;
+  const ahora = new Date();
+  const { error: err } = await sb.from("sesion_clase").update({
+    inicio: ahora.toISOString(), cierre_previsto: new Date(ahora.getTime() + duracion * 60000).toISOString(), estado: "Abierta",
+  }).eq("id", id);
+  if (err) return error(err.message);
+  return { ok: true };
+}
+
+export async function cancelarSesion(id: number) {
+  const { data: s } = await sb.from("sesion_clase").select("*").eq("id", id).maybeSingle();
+  if (!s) return error("Sesión no encontrada", 404);
+  if (s.estado === "Cancelada") return error("La sesión ya estaba cancelada", 409);
+  await sb.from("asistencia").delete().eq("sesion_id", id);
+  await sb.from("sesion_clase").update({ estado: "Cancelada" }).eq("id", id);
+  await auditar("admin", "CancelarSesion", `Sesión ${id} (${s.codigo}) cancelada; sus asistencias fueron eliminadas`);
+  return { ok: true };
+}
+
+export async function listarSesiones(grupoId: number) {
+  const { data } = await sb.from("sesion_clase").select("*").eq("grupo_id", grupoId).order("inicio", { ascending: false });
+  const lista = [];
+  for (const s of data ?? []) {
+    const { count } = await sb.from("asistencia").select("id", { count: "exact", head: true }).eq("sesion_id", s.id).neq("estado", "Ausente");
+    lista.push({ ...s, presentes: count ?? 0 });
+  }
+  return lista;
+}
+
+export async function detalleSesion(id: number) {
+  const { data: s } = await sb.from("sesion_clase").select("*, grupo:grupo_id(nombre, codigo)").eq("id", id).maybeSingle();
+  if (!s) return null;
+  const { data: estudiantes } = await sb.from("estudiante").select("*").eq("grupo_id", s.grupo_id).eq("activo", true);
+  const { data: asist } = await sb.from("asistencia").select("*").eq("sesion_id", id);
+  const presentesIds = new Set((asist ?? []).filter(a => a.estado !== "Ausente").map(a => a.estudiante_id));
+  const nombres = new Map((estudiantes ?? []).map(e => [e.id, nombreCompleto(e)]));
+  const gInfo = s.grupo as unknown as { nombre: string; codigo: string };
+  return {
+    id: s.id, grupo_id: s.grupo_id, grupo: gInfo?.nombre ?? "", grupoCodigo: gInfo?.codigo ?? "",
+    numero: s.numero, codigo: s.codigo, tema: s.tema, inicio: s.inicio,
+    cierre_previsto: s.cierre_previsto, estado: s.estado,
+    totalEstudiantes: estudiantes?.length ?? 0,
+    presentes: (asist ?? []).filter(a => a.estado !== "Ausente")
+      .map(a => ({ estudiante_id: a.estudiante_id, nombre: nombres.get(a.estudiante_id) ?? "?", fecha: a.fecha_registro, estado: a.estado }))
+      .sort((a, b) => a.fecha < b.fecha ? -1 : 1),
+    ausentes: (estudiantes ?? []).filter(e => !presentesIds.has(e.id)).map(e => ({ id: e.id, nombre: nombreCompleto(e), cedula: e.cedula })),
+  };
+}
+
+export async function sesionesAbiertas() {
+  const { data } = await sb.from("sesion_clase").select("*").eq("estado", "Abierta").order("inicio", { ascending: false });
+  const lista = [];
+  for (const s of data ?? []) {
+    const { data: g } = await sb.from("grupo").select("nombre").eq("id", s.grupo_id).maybeSingle();
+    lista.push({ ...s, grupo: g?.nombre ?? "" });
+  }
+  return lista;
+}
+
+/* ══════════════ Registro de asistencia ══════════════ */
+async function sesionVigenteDeGrupo(codigoGrupo: string) {
+  const { data: grupo } = await sb.from("grupo").select("*").eq("codigo", codigoGrupo.toUpperCase()).maybeSingle();
+  if (!grupo) return { err: error("Grupo no encontrado. Verifica el código QR.", 404) };
+  if (grupo.estado !== "Activo") return { err: error("El grupo está cerrado", 409) };
+  const { data: s } = await sb.from("sesion_clase").select("*").eq("grupo_id", grupo.id).eq("estado", "Abierta")
+    .order("inicio", { ascending: false }).maybeSingle();
+  if (!s) return { err: error("No hay una sesión de clase abierta para este grupo en este momento", 410) };
+  return { grupo, sesion: s };
+}
+
+function validarVentana(s: Sesion) {
+  const ahora = Date.now();
+  if (ahora < new Date(s.inicio).getTime())
+    return error(`La clase aún no comienza (inicio programado: ${new Date(s.inicio).toLocaleString("es")})`, 410);
+  if (s.cierre_previsto && ahora > new Date(s.cierre_previsto).getTime())
+    return error("El tiempo programado para la clase ya finalizó", 410);
+  return null;
+}
+
+export async function marcarAsistencia(p: { codigoGrupo?: string; codigo?: string; cedula?: string; token?: string }) {
+  let sesion: Sesion | null = null;
+  let nombreGrupo = "";
+
+  if (p.codigoGrupo) {
+    const r = await sesionVigenteDeGrupo(p.codigoGrupo);
+    if ("err" in r && r.err) return r.err;
+    sesion = (r as { sesion: Sesion }).sesion;
+  } else if (p.codigo) {
+    const { data } = await sb.from("sesion_clase").select("*").eq("codigo", p.codigo.toUpperCase()).maybeSingle();
+    if (!data) return error("Sesión no encontrada. Verifica el código QR.", 404);
+    sesion = data;
+  }
+  if (!sesion) return error("Código de sesión requerido");
+
+  if (sesion.estado !== "Abierta") return error("La sesión de clase no está abierta", 410);
+  const v = validarVentana(sesion);
+  if (v) return v;
+
+  let estudiante: Estudiante | null = null;
+  if (p.token) {
+    const { data } = await sb.from("estudiante").select("*").eq("token", p.token.toLowerCase()).eq("activo", true).maybeSingle();
+    estudiante = data;
+    if (!estudiante) return error("QR no reconocido", 404);
+  } else if (p.cedula) {
+    const { data } = await sb.from("estudiante").select("*").eq("cedula", p.cedula.trim()).eq("activo", true).maybeSingle();
+    if (!data) return error("No existe un estudiante registrado con esa cédula. Regístrate primero en la opción de registro.", 404);
+    estudiante = data;
+  } else {
+    return error("Identifícate con tu cédula o escanea tu QR personal");
+  }
+  if (!estudiante) return error("Identifícate con tu cédula o escanea tu QR personal");
+
+  const { data: g } = await sb.from("grupo").select("nombre").eq("id", sesion.grupo_id).maybeSingle();
+  nombreGrupo = g?.nombre ?? "";
+
+  // Asignación automática de grupo si el estudiante aún no tiene uno.
+  if (estudiante.grupo_id === null) {
+    await sb.from("estudiante").update({ grupo_id: sesion.grupo_id }).eq("id", estudiante.id);
+    const { data: gAsig } = await sb.from("grupo").select("nombre, codigo").eq("id", sesion.grupo_id).maybeSingle();
+    await auditar("SACAE-auto", "AutoAsignacionGrupo",
+      `${nombreCompleto(estudiante)} (${estudiante.cedula}) asignado automáticamente al grupo ${gAsig?.nombre} (${gAsig?.codigo}) al registrar asistencia`);
+  } else if (estudiante.grupo_id !== sesion.grupo_id) {
+    const { data: gOtro } = await sb.from("grupo").select("nombre").eq("id", estudiante.grupo_id).maybeSingle();
+    return error(`Ya perteneces al grupo ${gOtro?.nombre}. La asistencia debe registrarse en el QR de tu grupo.`, 403);
+  }
+
+  const { data: dup } = await sb.from("asistencia").select("id").eq("sesion_id", sesion.id).eq("estudiante_id", estudiante.id).maybeSingle();
+  if (dup) return error("Ya tienes asistencia registrada en esta sesión", 409);
+
+  const ahora = new Date().toISOString();
+  await insertar("asistencia", {
+    sesion_id: sesion.id, estudiante_id: estudiante.id, fecha_registro: ahora, estado: "Presente", metodo_registro: "QR",
+  });
+
+  const c = await conteoEstudianteConSesion(estudiante.id, sesion.grupo_id);
+  const { umbral } = await politica();
+
+  return {
+    estudiante: nombreCompleto(estudiante), cedula: estudiante.cedula, grupo: nombreGrupo,
+    sesion: `Clase N.º ${String(sesion.numero).padStart(2, "0")}`, estado: "Presente", hora: ahora,
+    asistenciasAcumuladas: c.computo, porcentaje: c.pct, elegibleExamen: c.pct >= umbral, umbral,
+  };
+}
+
+async function conteoEstudianteConSesion(estudianteId: number, grupoId: number) {
+  const { data: sesiones } = await sb.from("sesion_clase").select("id").eq("grupo_id", grupoId).eq("estado", "Cerrada");
+  const ids = (sesiones ?? []).map(s => s.id);
+  const { count: computo } = await sb.from("asistencia").select("id", { count: "exact", head: true })
+    .eq("estudiante_id", estudianteId).in("sesion_id", ids.length ? ids : [-1]).in("estado", COMPUTABLES);
+  const total = ids.length;
+  return { computo: computo ?? 0, total, pct: total ? Math.round(((computo ?? 0) * 100 / total) * 100) / 100 : 0 };
+}
+
+export async function cerrarSesion(id: number) {
+  const { data: s } = await sb.from("sesion_clase").select("*, grupo:grupo_id(nombre)").eq("id", id).maybeSingle();
+  if (!s) return error("Sesión no encontrada", 404);
+  if (s.estado !== "Abierta") return error("La sesión no está abierta", 409);
+  const pol = await politica();
+
+  const { data: estudiantes } = await sb.from("estudiante").select("*").eq("grupo_id", s.grupo_id).eq("activo", true);
+  const { data: registrados } = await sb.from("asistencia").select("estudiante_id").eq("sesion_id", id);
+  const presentesIds = new Set((registrados ?? []).map(r => r.estudiante_id));
+
+  const ausentes = (estudiantes ?? []).filter(e => !presentesIds.has(e.id));
+  if (ausentes.length) {
+    await sb.from("asistencia").insert(ausentes.map(e => ({
+      sesion_id: id, estudiante_id: e.id, fecha_registro: new Date().toISOString(), estado: "Ausente", metodo_registro: "Cierre",
+    })));
+  }
+  await sb.from("sesion_clase").update({ estado: "Cerrada", cerrada_at: new Date().toISOString() }).eq("id", id);
+
+  // Historial del grupo para rachas y porcentajes.
+  const { data: sesionesValidas } = await sb.from("sesion_clase").select("id, inicio").eq("grupo_id", s.grupo_id).eq("estado", "Cerrada").order("inicio");
+  const ids = (sesionesValidas ?? []).map(x => x.id);
+  const { data: filasGrupo } = await sb.from("asistencia").select("sesion_id, estudiante_id, estado").in("sesion_id", ids.length ? ids : [-1]);
+  const porEst = new Map<number, Map<number, string>>();
+  for (const f of filasGrupo ?? []) {
+    if (!porEst.has(f.estudiante_id)) porEst.set(f.estudiante_id, new Map());
+    porEst.get(f.estudiante_id)!.set(f.sesion_id, f.estado);
+  }
+  const total = ids.length;
+  const nombreDe = new Map((estudiantes ?? []).map(e => [e.id, nombreCompleto(e)]));
+
+  const alertas: { grupo_id: number; tipo: string; nivel: string; mensaje: string }[] = [];
+  const agregar = (tipo: string, nivel: string, mensaje: string) =>
+    alertas.push({ grupo_id: s.grupo_id, tipo, nivel, mensaje });
+
+  if (ausentes.length) {
+    const nivel = ausentes.length >= 3 || ausentes.length * 2 >= (estudiantes?.length ?? 1) ? "Critica" : "Advertencia";
+    agregar("Inasistencia", nivel,
+      `${ausentes.length} inasistencia(s) en ${s.grupo && (s.grupo as unknown as { nombre: string }).nombre} — Clase N.º ${String(s.numero).padStart(2, "0")}: ` +
+      ausentes.map(a => nombreDe.get(a.id)).join(", "));
+  } else {
+    agregar("Info", "Info", `Clase cerrada con asistencia completa`);
+  }
+
+  const bajoUmbral: string[] = [];
+  const recurrentes: string[] = [];
+  const proximos: string[] = [];
+  for (const e of estudiantes ?? []) {
+    const porSesion = porEst.get(e.id);
+    const computo = porSesion ? [...porSesion.values()].filter(v => COMPUTABLES.includes(v)).length : 0;
+    const pct = total ? Math.round((computo * 100 / total) * 100) / 100 : 0;
+    let racha = 0;
+    for (let i = ids.length - 1; i >= 0; i--) {
+      const est = porSesion?.get(ids[i]);
+      if (!est || !COMPUTABLES.includes(est)) racha++; else break;
+    }
+    const faltas = total - computo;
+    if (racha >= pol.consecutivas || faltas >= pol.totales)
+      recurrentes.push(`${nombreDe.get(e.id)} (${racha} consecutivas, ${faltas} totales)`);
+    if (total > 0 && pct < pol.umbral) bajoUmbral.push(`${nombreDe.get(e.id)} (${pct}%)`);
+    else if (total > 0 && pct < pol.umbral + pol.margen) proximos.push(`${nombreDe.get(e.id)} (${pct}%)`);
+  }
+  // Cruce del umbral hacia arriba (habilitación)
+  for (const e of estudiantes ?? []) {
+    const porSesion = porEst.get(e.id);
+    const computo = porSesion ? [...porSesion.values()].filter(v => COMPUTABLES.includes(v)).length : 0;
+    const pct = total ? Math.round((computo * 100 / total) * 100) / 100 : 0;
+    const ultima = porSesion?.get(ids[ids.length - 1]);
+    if (total > 1 && ultima && COMPUTABLES.includes(ultima)) {
+      const computoAntes = computo - 1;
+      const pctAntes = Math.round((computoAntes * 100 / (total - 1)) * 100) / 100;
+      if (pctAntes < pol.umbral && pct >= pol.umbral)
+        agregar("Habilitado", "Info", `${nombreDe.get(e.id)} alcanzó ${pct}% de asistencia y queda habilitado para el examen final`);
+    }
+  }
+  if (recurrentes.length) agregar("Consecutivas", "Critica", `Inasistencias recurrentes: ${recurrentes.join("; ")}`);
+  if (bajoUmbral.length) {
+    const nivel = bajoUmbral.some(x => parseFloat(x.match(/\(([\d.]+)%\)/)?.[1] ?? "100") < pol.umbral - 20) ? "Critica" : "Advertencia";
+    agregar("Riesgo", nivel, `Por debajo del ${pol.umbral}%: ${bajoUmbral.join(", ")}`);
+  }
+  if (proximos.length) agregar("ProximoLimite", "Advertencia", `Próximo(s) al límite (${pol.umbral}%): ${proximos.join(", ")}`);
+
+  if (alertas.length) await sb.from("alerta").insert(alertas);
+  await auditar("SACAE-auto", "CerrarSesion", `Sesión ${id} cerrada con ${ausentes.length} inasistencia(s)`);
+  return { inasistencias: ausentes.map(a => nombreDe.get(a.id)), alertas: alertas.length };
+}
+
+/* ══════════════ Reportes ══════════════ */
+export async function reporteGrupo(grupoId: number) {
+  const { data: g } = await sb.from("grupo").select("*").eq("id", grupoId).maybeSingle();
+  if (!g) return error("Grupo no encontrado", 404);
+  const pol = await politica();
+  const { data: estudiantes } = await sb.from("estudiante").select("*").eq("grupo_id", grupoId).eq("activo", true)
+    .order("apellido_paterno").order("nombres");
+  const { data: sesiones } = await sb.from("sesion_clase").select("*").eq("grupo_id", grupoId).eq("estado", "Cerrada").order("inicio");
+  const ids = (sesiones ?? []).map(s => s.id);
+  const { data: filas } = await sb.from("asistencia").select("sesion_id, estudiante_id, estado").in("sesion_id", ids.length ? ids : [-1]);
+
+  const porSesion = (sesiones ?? []).map(s => {
+    const presentes = (filas ?? []).filter(f => f.sesion_id === s.id && COMPUTABLES.includes(f.estado)).length;
+    return { id: s.id, fecha: s.inicio, tema: s.tema, presentes, total: (estudiantes ?? []).length, porcentaje: Math.round((presentes * 100 / Math.max(1, estudiantes?.length ?? 1)) * 100) / 100 };
+  });
+  const porEstudiante = (estudiantes ?? []).map(e => {
+    const asist = (filas ?? []).filter(f => f.estudiante_id === e.id && COMPUTABLES.includes(f.estado)).length;
+    const pct = sesiones?.length ? Math.round((asist * 100 / sesiones.length) * 100) / 100 : 0;
+    return { id: e.id, nombre: nombreCompleto(e), cedula: e.cedula, asistencias: asist, inasistencias: (sesiones?.length ?? 0) - asist, totalSesiones: sesiones?.length ?? 0, porcentaje: pct, elegible: (sesiones?.length ?? 0) > 0 && pct >= pol.umbral };
+  });
+  const conDatos = porEstudiante.filter(x => x.totalSesiones > 0);
+  return {
+    grupo: { id: g.id, codigo: g.codigo, nombre: g.nombre },
+    sesiones: porSesion, estudiantes: porEstudiante,
+    resumen: {
+      totalSesiones: sesiones?.length ?? 0,
+      promedio: conDatos.length ? Math.round((conDatos.reduce((a, x) => a + x.porcentaje, 0) / conDatos.length) * 100) / 100 : 0,
+      habilitados: conDatos.filter(x => x.elegible).length,
+      enRiesgo: conDatos.filter(x => !x.elegible).length,
+    },
+  };
+}
+
+export async function historialEstudiante(estudianteId: number) {
+  const { data: e } = await sb.from("estudiante").select("*, grupo:grupo_id(nombre)").eq("id", estudianteId).maybeSingle();
+  if (!e) return error("Estudiante no encontrado", 404);
+  const pol = await politica();
+  const grupoId = e.grupo_id;
+  const { data: sesiones } = grupoId
+    ? await sb.from("sesion_clase").select("*").eq("grupo_id", grupoId).eq("estado", "Cerrada").order("inicio")
+    : { data: [] };
+  const ids = (sesiones ?? []).map(s => s.id);
+  const { data: filas } = ids.length
+    ? await sb.from("asistencia").select("sesion_id, fecha_registro, estado").eq("estudiante_id", estudianteId).in("sesion_id", ids)
+    : { data: [] };
+  const porSesion = new Map((filas ?? []).map(f => [f.sesion_id, f]));
+  let acum = 0;
+  const lista = (sesiones ?? []).map((s, i) => {
+    const fila = porSesion.get(s.id);
+    const estado = fila && COMPUTABLES.includes(fila.estado) ? "P" : "A";
+    if (estado === "P") acum++;
+    return { id: s.id, fecha: s.inicio, tema: s.tema, estado, hora: fila?.fecha_registro ?? null, porcentajeAcumulado: Math.round((acum * 100 / (i + 1)) * 100) / 100 };
+  });
+  const pct = sesiones?.length ? Math.round((acum * 100 / sesiones.length) * 100) / 100 : 0;
+  return {
+    id: e.id, nombre: nombreCompleto(e), cedula: e.cedula, grupo: (e.grupo as unknown as { nombre: string })?.nombre ?? "Sin asignar", grupoId,
+    totalSesiones: sesiones?.length ?? 0, asistencias: acum, inasistencias: (sesiones?.length ?? 0) - acum, porcentaje: pct,
+    elegible: (sesiones?.length ?? 0) > 0 && pct >= pol.umbral, sesiones: lista,
+  };
+}
+
+export async function simulacion(estudianteId: number) {
+  const c = await conteoEstudiante(estudianteId);
+  const { umbral } = await politica();
+  if (c.total === 0) return { mensaje: "Aún no hay sesiones cerradas: con la política actual, asiste desde la primera clase.", necesarias: 0, pct: 0 };
+  if (c.elegible) return { mensaje: `Ya estás habilitado (${c.pct}% ≥ ${umbral}%). Mantén el ritmo.`, necesarias: 0, pct: c.pct };
+  const necesarias = Math.max(0, Math.ceil((umbral * c.total - c.computo) / (100 - umbral)));
+  const proyeccion = Math.round(((c.computo + necesarias) * 100 / (c.total + necesarias)) * 100) / 100;
+  return { mensaje: `Necesitas asistir a las próximas ${necesarias} sesión(es) consecutiva(s) para alcanzar ${umbral}% (quedarías en ${proyeccion}%).`, necesarias, pct: c.pct };
+}
+
+/* ══════════════ Tablero y paneles ══════════════ */
+export async function tablero() {
+  const pol = await politica();
+  const { data: estudiantes } = await sb.from("estudiante").select("*").eq("activo", true);
+  const { data: grupos } = await sb.from("grupo").select("*").eq("estado", "Activo");
+  const { data: sesiones } = await sb.from("sesion_clase").select("id, grupo_id").eq("estado", "Cerrada");
+  const ids = (sesiones ?? []).map(s => s.id);
+  const { data: filas } = ids.length
+    ? await sb.from("asistencia").select("sesion_id, estudiante_id, estado").in("sesion_id", ids)
+    : { data: [] };
+  const sesionGrupo = new Map((sesiones ?? []).map(s => [s.id, s.grupo_id]));
+
+  const ranking = (estudiantes ?? []).map(e => {
+    const propias = (filas ?? []).filter(f => f.estudiante_id === e.id && sesionGrupo.has(f.sesion_id));
+    const computo = propias.filter(f => COMPUTABLES.includes(f.estado)).length;
+    return { id: e.id, nombre: nombreCompleto(e), cedula: e.cedula, grupoId: e.grupo_id, faltas: propias.length - computo, pct: propias.length ? Math.round((computo * 100 / propias.length) * 100) / 100 : 0, validas: propias.length };
+  });
+  const conDatos = ranking.filter(r => r.validas > 0);
+  const porGrupo = (grupos ?? []).map(g => {
+    const del = conDatos.filter(r => r.grupoId === g.id);
+    return { id: g.id, codigo: g.codigo, nombre: g.nombre, sesiones: ids.filter(i => sesionGrupo.get(i) === g.id).length, estudiantes: (estudiantes ?? []).filter(e => e.grupo_id === g.id).length, promedio: del.length ? Math.round((del.reduce((a, x) => a + x.pct, 0) / del.length) * 100) / 100 : 0 };
+  });
+  const { count: alertasPend } = await sb.from("alerta").select("id", { count: "exact", head: true }).eq("leida", false);
+  const { count: justPend } = await sb.from("auditoria").select("id", { count: "exact", head: true }).limit(0);
+
+  return {
+    totales: {
+      estudiantes: estudiantes?.length ?? 0, grupos: grupos?.length ?? 0,
+      clasesRealizadas: ids.length,
+      asistencias: (filas ?? []).filter(f => COMPUTABLES.includes(f.estado)).length,
+      inasistencias: (filas ?? []).length - (filas ?? []).filter(f => COMPUTABLES.includes(f.estado)).length,
+      promedioGeneral: conDatos.length ? Math.round((conDatos.reduce((a, x) => a + x.pct, 0) / conDatos.length) * 100) / 100 : 0,
+      habilitados: conDatos.filter(r => r.pct >= pol.umbral).length,
+      noHabilitados: conDatos.filter(r => r.pct < pol.umbral).length,
+      alertasPendientes: alertasPend ?? 0,
+      justificacionesPendientes: 0,
+    },
+    porGrupo,
+    topInasistencias: conDatos.filter(r => r.faltas > 0).sort((a, b) => b.faltas - a.faltas).slice(0, 5)
+      .map(r => ({ nombre: r.nombre, cedula: r.cedula, faltas: r.faltas, porcentaje: r.pct })),
+    mejores: conDatos.sort((a, b) => b.pct - a.pct).slice(0, 5)
+      .map(r => ({ nombre: r.nombre, cedula: r.cedula, porcentaje: r.pct })),
+  };
+}
+
+export async function panelDe(estudianteId: number) {
+  const { data: e } = await sb.from("estudiante").select("*, grupo:grupo_id(nombre)").eq("id", estudianteId).maybeSingle();
+  if (!e) return error("Estudiante no encontrado", 404);
+  const historial = await historialEstudiante(estudianteId) as unknown as Record<string, unknown> & { porcentaje: number };
+  const sim = await simulacion(estudianteId);
+  const calendario = await construirCalendario(e.grupo_id, estudianteId);
+
+  let hoy: Record<string, unknown> = { registrada: false, estado: null, sesionAbierta: false, cerrada: false, codigo: null, inicio: null, fin: null };
+  if (e.grupo_id) {
+    const d = new Date(); d.setHours(0, 0, 0, 0);
+    const manana = new Date(d.getTime() + 86400000);
+    const { data: sh } = await sb.from("sesion_clase").select("*").eq("grupo_id", e.grupo_id)
+      .neq("estado", "Cancelada").gte("inicio", d.toISOString()).lt("inicio", manana.toISOString())
+      .order("inicio", { ascending: false }).maybeSingle();
+    if (sh) {
+      const { data: reg } = await sb.from("asistencia").select("estado, fecha_registro").eq("sesion_id", sh.id).eq("estudiante_id", estudianteId).maybeSingle();
+      const enVentana = sh.estado === "Abierta" && Date.now() >= new Date(sh.inicio).getTime() && (!sh.cierre_previsto || Date.now() <= new Date(sh.cierre_previsto).getTime());
+      hoy = {
+        registrada: !!reg && reg.estado !== "Ausente", estado: reg?.estado ?? null, horaRegistro: reg?.fecha_registro ?? null,
+        sesionAbierta: enVentana, cerrada: sh.estado === "Cerrada",
+        codigo: sh.codigo, tema: sh.tema, sesionId: sh.id, inicio: sh.inicio, fin: sh.cierre_previsto,
+      };
+    }
+  }
+  return {
+    datos: { id: e.id, nombre: nombreCompleto(e), cedula: e.cedula, correo: e.correo, telefono: e.telefono,
+      grupo: (e.grupo as unknown as { nombre: string })?.nombre ?? "Sin asignar", grupoId: e.grupo_id, token: e.token },
+    historial, simulacion: sim, sesionAbierta: null, hoy, calendario,
+  };
+}
+
+export async function panelPorToken(token: string) {
+  const { data: e } = await sb.from("estudiante").select("id").eq("token", token).eq("activo", true).maybeSingle();
+  if (!e) return error("Enlace no válido", 404);
+  return panelDe(e.id);
+}
+
+export async function construirCalendario(grupoId: number | null, estudianteId: number | null) {
+  const pol = await politica();
+  const inicio = new Date(pol.periodoInicio + "T00:00:00");
+  const fin = new Date(pol.periodoFin + "T00:00:00");
+  const examen1 = new Date(pol.examen1 + "T00:00:00");
+  const examen2 = new Date(pol.examen2 + "T00:00:00");
+
+  const estados = new Map<string, string>();
+  let clasesRealizadas = 0;
+  if (grupoId) {
+    const { data: sesiones } = await sb.from("sesion_clase").select("id, inicio").eq("grupo_id", grupoId).eq("estado", "Cerrada");
+    clasesRealizadas = sesiones?.length ?? 0;
+    const ids = (sesiones ?? []).map(s => s.id);
+    const mias = new Map<number, string>();
+    if (estudianteId && ids.length) {
+      const { data: filas } = await sb.from("asistencia").select("sesion_id, estado").eq("estudiante_id", estudianteId).in("sesion_id", ids);
+      for (const f of filas ?? []) mias.set(f.sesion_id, f.estado);
+    }
+    for (const s of sesiones ?? [])
+      estados.set(new Date(s.inicio).toISOString().slice(0, 10), mias.get(s.id) ?? "Ausente");
+  }
+
+  const hoy = new Date(); hoy.setHours(0, 0, 0, 0);
+  const dias: { fecha: string; pasado: boolean; esHoy: boolean; finDe: boolean; fuera: boolean; examen: string | null; estado: string | null }[] = [];
+  let previstas = 0, diasClase = 0;
+  for (let d = new Date(inicio); d <= fin; d = new Date(d.getTime() + 86400000)) {
+    const finDe = d.getDay() === 0 || d.getDay() === 6;
+    const fuera = d < inicio || d > fin;
+    if (!finDe && !fuera) { if (d < hoy) previstas++; diasClase++; }
+    const clave = d.toISOString().slice(0, 10);
+    dias.push({
+      fecha: clave, pasado: d < hoy, esHoy: d.getTime() === hoy.getTime(), finDe, fuera,
+      examen: !fuera && d.getTime() === examen1.getTime() ? "1er examen de evaluación"
+        : !fuera && d.getTime() === examen2.getTime() ? "2da evaluación" : null,
+      estado: fuera || finDe ? null : estados.get(clave) ?? null,
+    });
+  }
+  return { inicio: inicio.toISOString(), fin: fin.toISOString(), examen1: examen1.toISOString(), examen2: examen2.toISOString(), clasesRealizadas, clasesPrevistas: previstas, totalDiasClase: diasClase, dias };
+}
+
+/* ══════════════ Sistema ══════════════ */
+export async function listarParametros() {
+  const { data } = await sb.from("parametro").select("*").order("clave");
+  return data ?? [];
+}
+export async function guardarParametros(lista: { clave: string; valor: string }[]) {
+  const permitidas = new Set(["UmbralHabilitacion", "InasistenciasConsecutivasAlerta", "InasistenciasTotalesAlerta",
+    "MargenProximoLimite", "PeriodoInicio", "PeriodoFin", "Examen1Fecha", "Examen2Fecha"]);
+  for (const p of lista) {
+    if (!permitidas.has(p.clave)) continue;
+    await sb.from("parametro").update({ valor: p.valor.trim() }).eq("clave", p.clave);
+  }
+  await auditar("admin", "CambiarParametros", lista.map(d => `${d.clave}=${d.valor}`).join("; "));
+  return { ok: true };
+}
+export async function listarAuditoria() {
+  const { data } = await sb.from("auditoria").select("*").order("fecha", { ascending: false }).limit(200);
+  return data ?? [];
+}
+export async function listarAlertas() {
+  const { data } = await sb.from("alerta").select("*").order("fecha", { ascending: false }).limit(150);
+  return data ?? [];
+}
+
+/* ══════════════ Registro público (formulario de acceso) ══════════════ */
+export async function registrarEstudiante(p: {
+  cedula: string; nombres: string; apellidoPaterno: string; apellidoMaterno: string;
+  telefono?: string; correo?: string;
+}) {
+  const cedula = p.cedula.trim();
+  if (cedula.length < 5) return error("La cédula es obligatoria");
+  if (!p.nombres?.trim()) return error("El nombre es obligatorio");
+  if (!p.apellidoMaterno?.trim()) return error("El apellido materno es obligatorio");
+  const { data: dup } = await sb.from("estudiante").select("id").eq("cedula", cedula).maybeSingle();
+  if (dup) return error(`Ya existe un estudiante con la cédula ${cedula}`, 409);
+
+  const { data, err } = await insertar("estudiante", {
+    cedula, nombres: p.nombres.trim(),
+    apellido_paterno: p.apellidoPaterno?.trim() || "",
+    apellido_materno: p.apellidoMaterno.trim(),
+    apellidos_nombres: [p.nombres?.trim(), p.apellidoPaterno?.trim(), p.apellidoMaterno.trim()].filter(Boolean).join(" "),
+    telefono: p.telefono?.trim() || null, correo: p.correo?.trim() || null,
+    grupo_id: null, activo: true,
+  });
+  if (err) return error(err);
+  await auditar("registro-publico", "RegistrarEstudiante",
+    `${[p.nombres, p.apellidoPaterno, p.apellidoMaterno].filter(Boolean).join(" ")} (${cedula}) registrado sin grupo`);
+  return { estudiante: data, mensaje: "Sus datos fueron registrados satisfactoriamente. Su grupo se asignará automáticamente cuando registre asistencia con el QR de la clase." };
+}
+
+export async function estudiantePorToken(token: string) {
+  const { data } = await sb.from("estudiante").select("*").eq("token", token).eq("activo", true).maybeSingle();
+  return data;
+}

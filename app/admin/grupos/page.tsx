@@ -1,0 +1,34 @@
+import { listarGrupos } from "@/lib/datos";
+import { listarEstudiantes, listarSesiones, estudiantesSinGrupo } from "@/lib/datos";
+import GruposCliente from "./GruposCliente";
+
+export const dynamic = "force-dynamic";
+
+export default async function PaginaGrupos() {
+  const grupos = await listarGrupos();
+
+  async function cargarEstudiantes(grupoId: number) {
+    "use server";
+    return listarEstudiantes(grupoId);
+  }
+  async function cargarSesiones(grupoId: number) {
+    "use server";
+    return listarSesiones(grupoId);
+  }
+  async function cargarSinGrupo() {
+    "use server";
+    return estudiantesSinGrupo();
+  }
+
+  return (
+    <>
+      <h1>Grupos</h1>
+      <GruposCliente
+        grupos={grupos}
+        cargarEstudiantes={cargarEstudiantes}
+        cargarSesiones={cargarSesiones}
+        cargarSinGrupo={cargarSinGrupo}
+      />
+    </>
+  );
+}

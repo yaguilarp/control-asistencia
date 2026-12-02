@@ -1,0 +1,309 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import QRCode from "qrcode";
+import { jsPDF } from "jspdf";
+import type { Grupo } from "@/lib/datos";
+import {
+  accionAbrirSesion, accionAsignarGrupo, accionCancelarSesion, accionCerrarGrupo,
+  accionCrearGrupo, accionEditarGrupo, accionEliminarGrupo, accionProgramarSesion,
+} from "@/lib/acciones";
+
+type GrupoConConteo = Grupo & { estudiantes: number; sesiones: number; sesionesCerradas: number; sesionAbiertaId: number | null };
+type EstudianteFila = { id: number; nombre: string; cedula: string; porcentaje: number; totalSesiones: number; asistencias: number; elegible: boolean; correo: string | null; telefono: string | null };
+type SesionFila = { id: number; numero: number; codigo: string; tema: string | null; inicio: string; estado: string; presentes: number };
+type SinGrupo = { id: number; nombre: string; cedula: string };
+
+const fmt = (iso: string) => new Date(iso).toLocaleString("es", { day: "2-digit", month: "2-digit", year: "2-digit", hour: "2-digit", minute: "2-digit" });
+
+export default function GruposCliente({
+  grupos, cargarEstudiantes, cargarSesiones, cargarSinGrupo,
+}: {
+  grupos: GrupoConConteo[];
+  cargarEstudiantes: (grupoId: number) => Promise<EstudianteFila[]>;
+  cargarSesiones: (grupoId: number) => Promise<SesionFila[]>;
+  cargarSinGrupo: () => Promise<SinGrupo[]>;
+}) {
+  const [seleccion, setSeleccion] = useState<number | null>(grupos[0]?.id ?? null);
+  const [estudiantes, setEstudiantes] = useState<EstudianteFila[]>([]);
+  const [sesiones, setSesiones] = useState<SesionFila[]>([]);
+  const [aviso, setAviso] = useState<{ texto: string; tipo: string } | null>(null);
+  const [modal, setModal] = useState<string | null>(null); // programar | editar | qr | singrupo
+  const [qrImagen, setQrImagen] = useState<string | null>(null);
+  const [sinGrupoLista, setSinGrupoLista] = useState<SinGrupo[]>([]);
+  const [asignarA, setAsignarA] = useState<number | null>(null);
+
+  const grupo = grupos.find(g => g.id === seleccion) ?? null;
+  const totalEst = grupos.find(g => g.id === seleccion)?.estudiantes ?? 0;
+
+  function avisar(texto: string, tipo = "") { setAviso({ texto, tipo }); setTimeout(() => setAviso(null), 4500); }
+  function manejar(r: Record<string, unknown> | null | undefined): boolean {
+    if (!r || r.error) { avisar(String(r?.error ?? "Error inesperado"), "err"); return false; }
+    avisar(typeof r.mensaje === "string" ? r.mensaje : "Operación realizada", "ok");
+    return true;
+  }
+
+  async function seleccionar(id: number) {
+    setSeleccion(id);
+    setEstudiantes(await cargarEstudiantes(id));
+    setSesiones(await cargarSesiones(id));
+  }
+
+  async function abrirModalQr() {
+    if (!grupo) return;
+    const url = `${window.location.origin}/g/${grupo.codigo}`;
+    setQrImagen(await QRCode.toDataURL(url, { width: 500, margin: 1 }));
+    setModal("qr");
+  }
+  function descargarPdfQr() {
+    if (!grupo || !qrImagen) return;
+    const url = `${window.location.origin}/g/${grupo.codigo}`;
+    const pdf = new jsPDF({ unit: "pt", format: "a4" });
+    const w = pdf.internal.pageSize.getWidth();
+    pdf.setFont("helvetica", "bold"); pdf.setFontSize(17);
+    pdf.text("QR de la clase", w / 2, 60, { align: "center" });
+    pdf.setFont("helvetica", "normal"); pdf.setFontSize(12);
+    pdf.text(`${grupo.nombre} (${grupo.codigo})`, w / 2, 80, { align: "center" });
+    pdf.addImage(qrImagen, "PNG", (w - 320) / 2, 110, 320, 320);
+    pdf.setFontSize(10);
+    pdf.text("Escanea este código con la cámara de tu teléfono", w / 2, 465, { align: "center" });
+    pdf.text("para registrar tu asistencia en la clase vigente.", w / 2, 480, { align: "center" });
+    pdf.setFontSize(9);
+    pdf.text(url, w / 2, 510, { align: "center" });
+    pdf.text("Control de Asistencia · El QR es permanente: siempre refleja la sesión abierta del grupo.", w / 2, 800, { align: "center" });
+    pdf.save(`qr_clase_${grupo.codigo}.pdf`);
+  }
+
+  const chipEstado = (e: string) =>
+    e === "Abierta" ? '<span class="chip ok">Abierta</span>' :
+    e === "Programada" ? '<span class="chip info">Programada</span>' :
+    e === "Cancelada" ? '<span class="chip">Cancelada</span>' : '<span class="chip">Cerrada</span>';
+
+  return (
+    <>
+      <div style={{ display: "flex", gap: 16, alignItems: "flex-start", flexWrap: "wrap" }}>
+        {/* ── Lista + nuevo grupo ── */}
+        <div className="card" style={{ width: 300 }}>
+          <h2>Grupos</h2>
+          {grupos.map(g => (
+            <button key={g.id} className="btn" style={{ display: "block", width: "100%", textAlign: "left", marginBottom: 6, borderColor: g.id === seleccion ? "var(--primario)" : undefined }}
+              onClick={() => seleccionar(g.id)}>
+              <strong>{g.nombre}</strong> <span className="muted">· {g.codigo}</span>
+              <div className="muted">{g.estudiantes} estudiantes · {g.sesionesCerradas} sesiones {g.sesionAbiertaId ? "· 🟢 EN VIVO" : ""}</div>
+            </button>
+          ))}
+          <button className="btn" style={{ width: "100%", marginTop: 6 }} onClick={async () => { setModal("singrupo"); setSinGrupoLista(await cargarSinGrupo()); }}>
+            👤 Estudiantes sin grupo asignado
+          </button>
+          <form action={async (fd) => { if (manejar(await accionCrearGrupo(fd))) { setModal(null); } }}
+            style={{ borderTop: "1px solid var(--borde)", marginTop: 12, paddingTop: 10 }}>
+            <h3>Nuevo grupo</h3>
+            <label>Nombre <input name="nombre" placeholder="Ej: Matemáticas I" required /></label>
+            <label>Descripción <input name="descripcion" placeholder="Opcional" /></label>
+            <p className="muted" style={{ margin: "4px 0 8px" }}>El código del grupo se genera automáticamente.</p>
+            <button className="btn primary" type="submit">+ Crear grupo</button>
+          </form>
+        </div>
+
+        {/* ── Detalle ── */}
+        <div style={{ flex: 1, minWidth: 320 }}>
+          {!grupo ? (
+            <div className="card vacio">Selecciona un grupo de la lista o crea uno nuevo para comenzar.</div>
+          ) : (
+            <>
+              <div className="card">
+                <h1 style={{ fontSize: 19 }}>{grupo.nombre} ({grupo.codigo})</h1>
+                <p className="muted">{grupo.descripcion || ""} · {grupo.estado}</p>
+                <div className="acciones-tabla" style={{ marginTop: 10 }}>
+                  <button className="btn primary" onClick={async () => {
+                    const fd = new FormData();
+                    fd.set("grupoId", String(grupo.id));
+                    fd.set("duracion", "90");
+                    if (manejar(await accionProgramarSesion(fd))) setSesiones(await cargarSesiones(grupo.id));
+                  }}>▶ Abrir sesión ahora</button>
+                  <button className="btn" onClick={() => setModal("programar")}>🗓 Programar sesión</button>
+                  <button className="btn primary" onClick={abrirModalQr}>📱 QR del grupo</button>
+                  <button className="btn" onClick={() => setModal("editar")}>✏ Editar</button>
+                  <button className="btn ghost" onClick={async () => {
+                    if (!confirm(`¿Cerrar el grupo "${grupo.nombre}"? No podrá abrir nuevas sesiones.`)) return;
+                    const fd = new FormData(); fd.set("id", String(grupo.id));
+                    if (manejar(await accionCerrarGrupo(fd))) { /* el estado se refresca al recargar */ }
+                  }}>🏁 Cerrar</button>
+                  <button className="btn danger" onClick={async () => {
+                    if (!confirm(`¿Eliminar el grupo "${grupo.nombre}" (${grupo.codigo})? Se borrarán sus sesiones y asistencias, y sus estudiantes quedarán SIN GRUPO. No se puede deshacer.`)) return;
+                    const fd = new FormData(); fd.set("id", String(grupo.id));
+                    if (manejar(await accionEliminarGrupo(fd))) { setSeleccion(null); }
+                  }}>🗑 Eliminar</button>
+                </div>
+              </div>
+
+              {/* Estudiantes (informativa) */}
+              <div className="card">
+                <h2>Estudiantes</h2>
+                <p className="muted" style={{ marginTop: -6, marginBottom: 10 }}>
+                  ℹ️ Lista informativa: los estudiantes se registran por sí mismos desde el formulario de acceso y aparecen aquí al ser asignados al grupo.
+                </p>
+                {estudiantes.length === 0 ? (
+                  <p className="vacio">Sin estudiantes todavía. La lista se genera automáticamente cuando los estudiantes registran sus datos en el formulario de acceso y quedan asignados a este grupo.</p>
+                ) : (
+                  <table className="tabla">
+                    <thead><tr><th>Estudiante</th><th>Cédula</th><th>% Asistencia</th><th>Examen final</th></tr></thead>
+                    <tbody>
+                      {estudiantes.map(e => (
+                        <tr key={e.id}>
+                          <td><strong>{e.nombre}</strong><div className="muted">{e.correo || e.telefono || ""}</div></td>
+                          <td>{e.cedula}</td>
+                          <td><div className="pct"><div className="bar"><div className={`fill ${e.porcentaje >= 80 ? "ok" : "warn"}`} style={{ width: Math.min(e.porcentaje, 100) }} /></div><span>{e.porcentaje}%</span></div>
+                            <div className="muted">{e.asistencias} de {e.totalSesiones} sesiones</div></td>
+                          <td>{e.totalSesiones === 0 ? <span className="chip">Sin sesiones</span> : e.elegible ? <span className="chip ok">✓ Habilitado</span> : <span className="chip err">✗ No habilitado</span>}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+              </div>
+
+              {/* Sesiones */}
+              <div className="card">
+                <h2>Sesiones</h2>
+                {sesiones.length === 0 ? (
+                  <p className="vacio">Sin sesiones aún. Abre la primera con «Abrir sesión ahora» o programa una.</p>
+                ) : (
+                  <table className="tabla">
+                    <thead><tr><th>N.º</th><th>Fecha</th><th>Tema</th><th>Código</th><th>Presentes</th><th>Estado</th><th>Acciones</th></tr></thead>
+                    <tbody>
+                      {sesiones.map(s => (
+                        <tr key={s.id}>
+                          <td><b>{String(s.numero).padStart(2, "0")}</b></td>
+                          <td>{fmt(s.inicio)}</td>
+                          <td>{s.tema || "—"}</td>
+                          <td><span className="chip codigo">{s.codigo}</span></td>
+                          <td><b>{s.presentes}</b> / {totalEst}</td>
+                          <td dangerouslySetInnerHTML={{ __html: chipEstado(s.estado) }} />
+                          <td className="acciones-tabla">
+                            {s.estado === "Abierta" && <Link className="btn small primary" href={`/admin/en-vivo?sesion=${s.id}`}>En vivo</Link>}
+                            {s.estado === "Programada" && (
+                              <button className="btn small primary" onClick={async () => {
+                                const fd = new FormData(); fd.set("id", String(s.id));
+                                if (manejar(await accionAbrirSesion(fd))) { setSesiones(await cargarSesiones(grupo.id)); }
+                              }}>▶ Abrir ahora</button>
+                            )}
+                            {s.estado !== "Cancelada" && (
+                              <button className="btn small ghost" onClick={async () => {
+                                if (!confirm("¿Cancelar esta sesión? No computará para el porcentaje.")) return;
+                                const fd = new FormData(); fd.set("id", String(s.id));
+                                if (manejar(await accionCancelarSesion(fd))) setSesiones(await cargarSesiones(grupo.id));
+                              }}>Cancelar</button>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+              </div>
+            </>
+          )}
+        </div>
+      </div>
+
+      {/* ── Modal: Programar sesión ── */}
+      {modal === "programar" && grupo && (
+        <Ventana titulo="🗓 Programar sesión de clase" onClose={() => setModal(null)}>
+          <p className="muted">La sesión quedará <b>Programada</b>: el QR del grupo la reflejará automáticamente y el registro se habilitará solo a la fecha y hora indicadas.</p>
+          <form action={async (fd) => {
+            fd.set("grupoId", String(grupo.id));
+            if (manejar(await accionProgramarSesion(fd))) { setModal(null); setSesiones(await cargarSesiones(grupo.id)); }
+          }}>
+            <label>Tema de la clase <input name="tema" placeholder="Ej: Ecuaciones de segundo grado" /></label>
+            <div className="fila-campos">
+              <label>Fecha <input name="fecha" type="date" required /></label>
+              <label>Hora <input name="hora" type="time" required /></label>
+              <label>Duración
+                <select name="duracion" defaultValue="90">
+                  <option value="30">30 min</option><option value="60">1 hora</option>
+                  <option value="90">1 h 30 min</option><option value="120">2 horas</option>
+                </select>
+              </label>
+              <label className="c-url">URL base del QR <input name="base" placeholder="Automático: dominio actual" /></label>
+            </div>
+            <p className="muted">Se creará código QR para el control de asistencia estudiantil.</p>
+            <button className="btn primary" style={{ marginTop: 12 }} type="submit">Programar sesión</button>
+          </form>
+        </Ventana>
+      )}
+
+      {/* ── Modal: Editar grupo ── */}
+      {modal === "editar" && grupo && (
+        <Ventana titulo={`✏ Editar grupo — ${grupo.nombre}`} onClose={() => setModal(null)}>
+          <p className="muted">Código interno: <span className="chip codigo">{grupo.codigo}</span> (no se puede modificar)</p>
+          <form action={async (fd) => {
+            fd.set("id", String(grupo.id));
+            if (manejar(await accionEditarGrupo(fd))) { setModal(null); }
+          }}>
+            <label>Nombre <input name="nombre" defaultValue={grupo.nombre} required /></label>
+            <label>Descripción <input name="descripcion" defaultValue={grupo.descripcion || ""} /></label>
+            <button className="btn primary" style={{ marginTop: 12 }} type="submit">Guardar cambios</button>
+          </form>
+        </Ventana>
+      )}
+
+      {/* ── Modal: QR del grupo ── */}
+      {modal === "qr" && grupo && (
+        <Ventana titulo={`📱 QR de la clase — ${grupo.nombre} (${grupo.codigo})`} onClose={() => setModal(null)}>
+          <div className="qr-marco" style={{ maxWidth: 300, margin: "10px auto" }}>
+            {qrImagen ? <img src={qrImagen} alt="QR del grupo" /> : <p className="muted">Generando…</p>}
+            <p className="muted" style={{ margin: "6px 0 0" }}>Apunta a: <b>{typeof window !== "undefined" ? window.location.origin : ""}/g/{grupo.codigo}</b></p>
+          </div>
+          <p className="muted">Este QR es <b>permanente</b>: compártelo con los estudiantes. Cada vez que abras una sesión, al escanearlo registrarán la asistencia de la clase vigente y el grupo se les asignará automáticamente si aún no tienen uno.</p>
+          <button className="btn primary" style={{ width: "100%", marginTop: 10 }} onClick={descargarPdfQr}>⬇ Descargar en PDF</button>
+        </Ventana>
+      )}
+
+      {/* ── Modal: Estudiantes sin grupo ── */}
+      {modal === "singrupo" && (
+        <Ventana titulo="👤 Estudiantes sin grupo asignado" onClose={() => setModal(null)}>
+          <p className="muted">Se registraron desde el formulario de acceso. Asígnales un grupo para que computen en las sesiones.</p>
+          {sinGrupoLista.length === 0 && <p className="vacio">No hay estudiantes pendientes 🎉</p>}
+          {sinGrupoLista.map(e => (
+            <div key={e.id} style={{ display: "flex", gap: 8, alignItems: "center", borderBottom: "1px solid var(--borde)", padding: "8px 0" }}>
+              <div style={{ flex: 1 }}><b>{e.nombre}</b> <span className="muted">{e.cedula}</span></div>
+              <select className="sel-grupo" style={{ width: 200 }} onChange={ev => setAsignarA(Number(ev.target.value) || null)} defaultValue="">
+                <option value="">— grupo —</option>
+                {grupos.filter(x => x.estado === "Activo").map(x => <option key={x.id} value={x.id}>{x.nombre} ({x.codigo})</option>)}
+              </select>
+              <button className="btn small primary" onClick={async () => {
+                if (!asignarA) return;
+                const fd = new FormData(); fd.set("estudianteId", String(e.id)); fd.set("grupoId", String(asignarA));
+                if (manejar(await accionAsignarGrupo(fd))) { setSinGrupoLista(await cargarSinGrupo()); }
+              }}>Asignar</button>
+            </div>
+          ))}
+        </Ventana>
+      )}
+
+      {/* Aviso flotante */}
+      {aviso && (
+        <div style={{ position: "fixed", right: 18, bottom: 18, background: aviso.tipo === "err" ? "var(--err)" : aviso.tipo === "warn" ? "var(--warn)" : "#0f172a", color: "#fff", padding: "10px 16px", borderRadius: 9, fontSize: 13, zIndex: 100, maxWidth: 380 }}>
+          {aviso.texto}
+        </div>
+      )}
+    </>
+  );
+}
+
+function Ventana({ titulo, onClose, children }: { titulo: string; onClose: () => void; children: React.ReactNode }) {
+  return (
+    <div className="modal" style={{ position: "fixed", inset: 0, background: "rgba(17,24,39,.4)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 50, padding: 20 }}
+      onClick={e => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className="modal-card" style={{ background: "#fff", borderRadius: 12, padding: "22px 24px", width: 640, maxWidth: "100%", maxHeight: "88vh", overflowY: "auto" }}>
+        <h2 style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+          {titulo}
+          <button className="cerrar-x" onClick={onClose} style={{ background: "none", border: 0, fontSize: 20, cursor: "pointer", color: "var(--muted)" }}>✕</button>
+        </h2>
+        {children}
+      </div>
+    </div>
+  );
+}

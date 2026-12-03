@@ -132,3 +132,11 @@ alter table estudiante add column if not exists carrera  text;
 create unique index if not exists estudiante_user_id_idx on estudiante(user_id);
 -- Acelera las consultas por grupo
 create index if not exists estudiante_grupo_id_idx on estudiante(grupo_id);
+
+-- ── CLASE VIRTUAL + MODO DE AUTENTICACIÓN ───────────────────────
+-- Enlace de la reunión virtual (Google Meet) configurado por el docente
+alter table sesion_clase add column if not exists enlace_virtual text;
+-- 1 = requiere cuenta (Google/correo); 0 = acceso directo por carnet (por defecto)
+insert into parametro (clave, valor, descripcion) values
+  ('autenticacion_sistema', '0', 'Autenticación del sistema: 1 = requiere cuenta (Google/correo); 0 = acceso directo por carnet, sin autenticación')
+on conflict (clave) do nothing;

@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { estudianteAutenticado, panelDe, usuarioActual } from "@/lib/datos";
+import { autenticacionSistema, estudianteAutenticado, estudianteSesionActual, panelDe, usuarioActual, type Estudiante } from "@/lib/datos";
 import BotonMarcarAuth from "./BotonMarcarAuth";
 import FormularioPerfil from "./FormularioPerfil";
 
@@ -10,17 +10,24 @@ const fmtFecha = (iso: string) => new Date(iso).toLocaleDateString("es", { day: 
 const fmtHora = (iso: string) => new Date(iso).toLocaleTimeString("es", { hour: "2-digit", minute: "2-digit" });
 
 export default async function PortalEstudiante() {
-  const user = await usuarioActual();
-  if (!user) redirect("/estudiante/ingresar");
-  const ficha = await estudianteAutenticado();
-  if (!ficha) redirect("/estudiante/vincular");
+  const modoAuth = await autenticacionSistema();
+  let ficha: Estudiante | null;
+  if (modoAuth) {
+    const user = await usuarioActual();
+    if (!user) redirect("/estudiante/ingresar");
+    ficha = await estudianteAutenticado();
+    if (!ficha) redirect("/estudiante/vincular");
+  } else {
+    ficha = await estudianteSesionActual();
+    if (!ficha) redirect("/estudiante/ingresar");
+  }
 
   const panel = await panelDe(ficha.id);
   const { datos, historial, simulacion, hoy, calendario } = panel as unknown as {
     datos: { nombre: string; cedula: string; grupo: string; grupoId: number | null; token: string };
     historial: { asistencias: number; inasistencias: number; totalSesiones: number; porcentaje: number; elegible: boolean; sesiones: { id: number; fecha: string; tema: string | null; estado: string; porcentajeAcumulado: number }[] };
     simulacion: { mensaje: string };
-    hoy: { registrada: boolean; estado: string | null; horaRegistro: string | null; sesionAbierta: boolean; cerrada: boolean; codigo: string | null; tema: string | null; inicio: string | null; fin: string | null };
+    hoy: { registrada: boolean; estado: string | null; horaRegistro: string | null; sesionAbierta: boolean; cerrada: boolean; codigo: string | null; tema: string | null; inicio: string | null; fin: string | null; enlaceVirtual: string | null };
     calendario: { inicio: string; fin: string; examen1: string; examen2: string; clasesRealizadas: number; dias: { fecha: string; pasado: boolean; esHoy: boolean; finDe: boolean; fuera: boolean; examen: string | null; estado: string | null }[] };
   };
 
@@ -32,13 +39,21 @@ export default async function PortalEstudiante() {
     <div className="contenedor" style={{ maxWidth: 760 }}>
       <div className="card centro">
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
-          <span className="chip info">{ficha.origen === "Excel" ? "📥 Lista oficial" : "✏️ Autoregistro"}</span>
-          <a className="btn ghost small" href="/estudiante/salir">Salir</a>
+          <span className="chip info">
+            {modoAuth
+              ? ficha.origen === "Excel" ? "📥 Lista oficial" : "✏️ Autoregistro"
+              : "🔓 Acceso por carnet"}
+          </span>
+          <span style={{ display: "flex", gap: 8 }}>
+            {!modoAuth && <a className="btn small" href="/estudiante/ingresar">Cambiar carnet</a>}
+            <a className="btn ghost small" href="/estudiante/salir">Salir</a>
+          </span>
         </div>
         <h1 style={{ marginTop: 8 }}>Bienvenido(a) {datos.nombre}</h1>
         <p className="muted" style={{ margin: "2px 0 0" }}>
           al grupo <b>{datos.grupo}</b>
-          {ficha.carrera ? <> · carrera <b>{ficha.carrera}</b></> : null} · {user.email}
+          {ficha.carrera ? <> · carrera <b>{ficha.carrera}</b></> : null}
+          {modoAuth ? <> · {ficha.correo}</> : null}
         </p>
 
         {hoy.registrada ? (
@@ -54,6 +69,23 @@ export default async function PortalEstudiante() {
           <div className="hoy neutra">⏰ La clase de hoy comienza a las {fmtHora(hoy.inicio)}</div>
         ) : (
           <div className="hoy neutra">Hoy no hay clase programada</div>
+        )}
+
+        {hoy.inicio && hoy.enlaceVirtual && !hoy.registrada && (
+          <a
+            className="btn primary"
+            href={hoy.enlaceVirtual}
+            target="_blank"
+            rel="noreferrer"
+            style={{ display: "inline-flex", marginTop: 10 }}
+          >
+            🎥 Unirse a la clase virtual
+          </a>
+        )}
+        {hoy.inicio && hoy.enlaceVirtual && hoy.registrada && (
+          <a className="muted" href={hoy.enlaceVirtual} target="_blank" rel="noreferrer" style={{ display: "inline-block", marginTop: 8, fontSize: 12.5 }}>
+            🎥 Enlace de la clase virtual
+          </a>
         )}
 
         <div className="progreso" style={{ marginTop: 20 }}>

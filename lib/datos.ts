@@ -1,5 +1,6 @@
 import { supabaseServer as sb } from "./supabase";
 import { supabaseAuth } from "./supabase-auth";
+import { cookies } from "next/headers";
 
 /* ══════════════ Tipos ══════════════ */
 export interface Grupo { id: number; codigo: string; nombre: string; descripcion: string | null; fecha_inicio: string | null; fecha_fin: string | null; estado: string; }
@@ -25,6 +26,43 @@ export async function parametros(): Promise<Record<string, string>> {
   return Object.fromEntries((data ?? []).map(p => [p.clave, p.valor]));
 }
 const num = (v: string | undefined, d: number) => { const n = parseFloat(v ?? ""); return isNaN(n) ? d : n; };
+
+/**
+ * Modo de autenticación del sistema (parametro `autenticacion_sistema`):
+ *  true  = 1 → requiere cuenta (Google OAuth o correo/contraseña)
+ *  false = 0 → acceso directo por carnet, sin autenticación (por defecto,
+ *              también cuando la variable no está configurada)
+ */
+export async function autenticacionSistema(): Promise<boolean> {
+  const p = await parametros();
+  return p.autenticacion_sistema === "1";
+}
+
+/** Cookie que mantiene la sesión por carnet en modo sin autenticación. */
+export const COOKIE_CARNET = "ca_carnet";
+
+/** Valida que el carnet exista y esté activo (ingreso sin autenticación). */
+export async function validarCarnet(cedula: string) {
+  const ci = cedula.trim();
+  if (ci.length < 5) return error("Ingresa tu número de carnet (cédula)");
+  const { data: ficha } = await sb.from("estudiante").select("*").eq("cedula", ci).eq("activo", true).maybeSingle();
+  if (!ficha) return error("Ese carnet no está en la base de datos. Verificá el número o contactá a tu docente.", 404);
+  return { ok: true, estudiante: ficha };
+}
+
+/**
+ * Estudiante de la sesión actual, según el modo:
+ *  modo autenticado (1) → cuenta de Supabase Auth vinculada a la ficha
+ *  modo sin auth (0)    → cookie de carnet (ca_carnet)
+ */
+export async function estudianteSesionActual(): Promise<Estudiante | null> {
+  if (await autenticacionSistema()) return estudianteAutenticado();
+  const c = await cookies();
+  const ci = c.get(COOKIE_CARNET)?.value;
+  if (!ci) return null;
+  const { data } = await sb.from("estudiante").select("*").eq("cedula", ci).eq("activo", true).maybeSingle();
+  return data ?? null;
+}
 
 export async function politica() {
   const p = await parametros();
@@ -156,6 +194,71 @@ export async function asignarGrupo(estudianteId: number, grupoId: number) {
   return { ok: true };
 }
 
+/* ══════════════ Edición de estudiantes (admin) ══════════════ */
+/**
+ * Alta manual de un estudiante por parte del administrador, sin importación
+ * ni registro propio: se agrega directo al grupo indicado (o sin grupo).
+ */
+export async function crearEstudianteAdmin(p: {
+  cedula: string; nombres: string; apellidoPaterno?: string; apellidoMaterno?: string;
+  telefono?: string; correo?: string; carrera?: string; grupoId?: number | null;
+}) {
+  const ci = p.cedula.trim();
+  if (ci.length < 5) return error("La cédula es obligatoria");
+  if (!p.nombres?.trim()) return error("El nombre es obligatorio");
+  const { data: dup } = await sb.from("estudiante").select("id").eq("cedula", ci).maybeSingle();
+  if (dup) return error(`Ya existe un estudiante con la cédula ${ci}. Usá la edición (✏) para modificarlo.`, 409);
+
+  const paterno = p.apellidoPaterno?.trim() || "";
+  const materno = p.apellidoMaterno?.trim() || "";
+  const { data, err } = await insertar("estudiante", {
+    cedula: ci, nombres: p.nombres.trim(),
+    apellido_paterno: paterno, apellido_materno: materno || null,
+    apellidos_nombres: [paterno, materno, p.nombres.trim()].filter(Boolean).join(" "),
+    telefono: p.telefono?.trim() || null, correo: p.correo?.trim() || null,
+    carrera: p.carrera?.trim() || null,
+    grupo_id: p.grupoId ?? null, activo: true, origen: "Autoregistro",
+  });
+  if (err) return error(err);
+  await auditar("admin", "CrearEstudiante",
+    `${[p.nombres.trim(), paterno, materno].filter(Boolean).join(" ")} (${ci}) agregado manualmente${p.grupoId ? " y asignado a grupo" : " sin grupo"}`);
+  return { estudiante: data, mensaje: "Estudiante agregado correctamente" };
+}
+
+/**
+ * El administrador puede modificar todos los campos de una ficha, incluso si
+ * proviene de la lista oficial o está vinculada a una cuenta.
+ */
+export async function actualizarEstudianteAdmin(id: number, p: {
+  cedula: string; nombres: string; apellidoPaterno: string; apellidoMaterno?: string;
+  telefono?: string; correo?: string; carrera?: string; grupoId?: number | null;
+}) {
+  const ci = p.cedula.trim();
+  if (ci.length < 5) return error("La cédula es obligatoria");
+  if (!p.nombres?.trim()) return error("El nombre es obligatorio");
+  const { data: dup } = await sb.from("estudiante").select("id").eq("cedula", ci).neq("id", id).maybeSingle();
+  if (dup) return error(`Ya existe otro estudiante con la cédula ${ci}`, 409);
+
+  const paterno = p.apellidoPaterno?.trim() || "";
+  const materno = p.apellidoMaterno?.trim() || "";
+  const upd: Record<string, unknown> = {
+    cedula: ci, nombres: p.nombres.trim(),
+    apellido_paterno: paterno, apellido_materno: materno || null,
+    apellidos_nombres: [paterno, materno, p.nombres.trim()].filter(Boolean).join(" "),
+    telefono: p.telefono?.trim() || null,
+    correo: p.correo?.trim() || null,
+    carrera: p.carrera?.trim() || null,
+  };
+  if (p.grupoId !== undefined) upd.grupo_id = p.grupoId;
+
+  const { data: previa } = await sb.from("estudiante").select("cedula").eq("id", id).maybeSingle();
+  const { error: err } = await sb.from("estudiante").update(upd).eq("id", id);
+  if (err) return error(err.message);
+  await auditar("admin", "EditarEstudiante",
+    `Estudiante ${id} (${previa?.cedula ?? "?"}): cédula→${ci}, nombre→${p.nombres.trim()}${p.grupoId !== undefined ? ", grupo actualizado" : ""}`);
+  return { ok: true };
+}
+
 /* ══════════════ Sesiones ══════════════ */
 async function codigoUnicoSesion() {
   while (true) {
@@ -165,14 +268,14 @@ async function codigoUnicoSesion() {
   }
 }
 
-export async function crearSesion(grupoId: number, tema: string, duracionMin: number, fechaHora?: string) {
+export async function crearSesion(grupoId: number, tema: string, duracionMin: number, fechaHora?: string, enlaceVirtual?: string) {
   const { data: grupo } = await sb.from("grupo").select("*").eq("id", grupoId).maybeSingle();
   if (!grupo) return error("Grupo no encontrado", 404);
   if (grupo.estado !== "Activo") return error("El grupo está cerrado", 409);
   if (duracionMin < 5 || duracionMin > 480) return error("La duración debe estar entre 5 y 480 minutos");
 
   const programada = !!fechaHora;
-  const inicio = programada ? new Date(fechaHora!) : new Date();
+  const inicio = new Date(fechaHora!);
   if (programada && inicio.getTime() <= Date.now()) return error("La fecha y hora de la sesión debe ser en el futuro");
   const fin = new Date(inicio.getTime() + duracionMin * 60000);
 
@@ -187,6 +290,7 @@ export async function crearSesion(grupoId: number, tema: string, duracionMin: nu
     grupo_id: grupoId, numero: (count ?? 0) + 1, codigo: await codigoUnicoSesion(),
     tema: tema?.trim() || null, inicio: inicio.toISOString(), cierre_previsto: fin.toISOString(),
     estado: programada ? "Programada" : "Abierta",
+    enlace_virtual: enlaceVirtual?.trim() || null,
   });
   if (err) return error(err);
   return { sesion, grupo: grupo.nombre };
@@ -560,7 +664,7 @@ export async function panelDe(estudianteId: number) {
   const sim = await simulacion(estudianteId);
   const calendario = await construirCalendario(e.grupo_id, estudianteId);
 
-  let hoy: Record<string, unknown> = { registrada: false, estado: null, sesionAbierta: false, cerrada: false, codigo: null, inicio: null, fin: null };
+  let hoy: Record<string, unknown> = { registrada: false, estado: null, sesionAbierta: false, cerrada: false, codigo: null, inicio: null, fin: null, enlaceVirtual: null };
   if (e.grupo_id) {
     const d = new Date(); d.setHours(0, 0, 0, 0);
     const manana = new Date(d.getTime() + 86400000);
@@ -574,6 +678,7 @@ export async function panelDe(estudianteId: number) {
         registrada: !!reg && reg.estado !== "Ausente", estado: reg?.estado ?? null, horaRegistro: reg?.fecha_registro ?? null,
         sesionAbierta: enVentana, cerrada: sh.estado === "Cerrada",
         codigo: sh.codigo, tema: sh.tema, sesionId: sh.id, inicio: sh.inicio, fin: sh.cierre_previsto,
+        enlaceVirtual: sh.enlace_virtual ?? null,
       };
     }
   }
@@ -637,7 +742,7 @@ export async function listarParametros() {
 }
 export async function guardarParametros(lista: { clave: string; valor: string }[]) {
   const permitidas = new Set(["UmbralHabilitacion", "InasistenciasConsecutivasAlerta", "InasistenciasTotalesAlerta",
-    "MargenProximoLimite", "PeriodoInicio", "PeriodoFin", "Examen1Fecha", "Examen2Fecha"]);
+    "MargenProximoLimite", "PeriodoInicio", "PeriodoFin", "Examen1Fecha", "Examen2Fecha", "autenticacion_sistema"]);
   for (const p of lista) {
     if (!permitidas.has(p.clave)) continue;
     await sb.from("parametro").update({ valor: p.valor.trim() }).eq("clave", p.clave);

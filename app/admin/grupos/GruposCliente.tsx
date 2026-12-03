@@ -7,12 +7,13 @@ import { jsPDF } from "jspdf";
 import type { Grupo } from "@/lib/datos";
 import {
   accionAbrirSesion, accionAsignarGrupo, accionCancelarSesion, accionCerrarGrupo,
-  accionCrearGrupo, accionEditarGrupo, accionEliminarGrupo, accionProgramarSesion,
+  accionCrearEstudiante, accionCrearGrupo, accionEditarEstudiante, accionEditarGrupo,
+  accionEliminarGrupo, accionProgramarSesion,
 } from "@/lib/acciones";
 
 type GrupoConConteo = Grupo & { estudiantes: number; sesiones: number; sesionesCerradas: number; sesionAbiertaId: number | null };
-type EstudianteFila = { id: number; nombre: string; cedula: string; porcentaje: number; totalSesiones: number; asistencias: number; elegible: boolean; correo: string | null; telefono: string | null; carrera: string | null; origen: string };
-type SesionFila = { id: number; numero: number; codigo: string; tema: string | null; inicio: string; estado: string; presentes: number };
+type EstudianteFila = { id: number; nombre: string; nombres: string; cedula: string; porcentaje: number; totalSesiones: number; asistencias: number; elegible: boolean; correo: string | null; telefono: string | null; carrera: string | null; origen: string; apellido_paterno: string; apellido_materno: string | null; grupo_id: number | null };
+type SesionFila = { id: number; numero: number; codigo: string; tema: string | null; inicio: string; estado: string; presentes: number; enlace_virtual: string | null };
 type SinGrupo = { id: number; nombre: string; cedula: string };
 
 const fmt = (iso: string) => new Date(iso).toLocaleString("es", { day: "2-digit", month: "2-digit", year: "2-digit", hour: "2-digit", minute: "2-digit" });
@@ -29,7 +30,8 @@ export default function GruposCliente({
   const [estudiantes, setEstudiantes] = useState<EstudianteFila[]>([]);
   const [sesiones, setSesiones] = useState<SesionFila[]>([]);
   const [aviso, setAviso] = useState<{ texto: string; tipo: string } | null>(null);
-  const [modal, setModal] = useState<string | null>(null); // programar | editar | qr | singrupo
+  const [modal, setModal] = useState<string | null>(null); // programar | editar | qr | singrupo | editar-estudiante
+  const [editarE, setEditarE] = useState<EstudianteFila | null>(null);
   const [qrImagen, setQrImagen] = useState<string | null>(null);
   const [sinGrupoLista, setSinGrupoLista] = useState<SinGrupo[]>([]);
   const [asignarA, setAsignarA] = useState<number | null>(null);
@@ -138,17 +140,20 @@ export default function GruposCliente({
                 </div>
               </div>
 
-              {/* Estudiantes (informativa) */}
+              {/* Estudiantes */}
               <div className="card">
-                <h2>Estudiantes</h2>
-                <p className="muted" style={{ marginTop: -6, marginBottom: 10 }}>
-                  ℹ️ Lista informativa: los estudiantes se registran por sí mismos desde el formulario de acceso y aparecen aquí al ser asignados al grupo.
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+                  <h2 style={{ margin: 0 }}>Estudiantes</h2>
+                  <button className="btn primary small" onClick={() => setModal("nuevo-estudiante")}>+ Agregar estudiante</button>
+                </div>
+                <p className="muted" style={{ marginTop: 6, marginBottom: 10 }}>
+                  ℹ️ Los estudiantes provienen de la lista oficial, del alta manual o de su registro propio. Podés agregarlos y editarlos directamente (✏).
                 </p>
                 {estudiantes.length === 0 ? (
-                  <p className="vacio">Sin estudiantes todavía. La lista se genera automáticamente cuando los estudiantes registran sus datos en el formulario de acceso y quedan asignados a este grupo.</p>
+                  <p className="vacio">Sin estudiantes todavía. Se cargan con la importación de la lista oficial (Sistema) o cuando se registran por su cuenta.</p>
                 ) : (
                   <table className="tabla">
-                    <thead><tr><th>Estudiante</th><th>Cédula</th><th>Carrera</th><th>Origen</th><th>% Asistencia</th><th>Examen final</th></tr></thead>
+                    <thead><tr><th>Estudiante</th><th>Cédula</th><th>Carrera</th><th>Origen</th><th>% Asistencia</th><th>Examen final</th><th>Acciones</th></tr></thead>
                     <tbody>
                       {estudiantes.map(e => (
                         <tr key={e.id}>
@@ -159,6 +164,10 @@ export default function GruposCliente({
                           <td><div className="pct"><div className="bar"><div className={`fill ${e.porcentaje >= 80 ? "ok" : "warn"}`} style={{ width: Math.min(e.porcentaje, 100) }} /></div><span>{e.porcentaje}%</span></div>
                             <div className="muted">{e.asistencias} de {e.totalSesiones} sesiones</div></td>
                           <td>{e.totalSesiones === 0 ? <span className="chip">Sin sesiones</span> : e.elegible ? <span className="chip ok">✓ Habilitado</span> : <span className="chip err">✗ No habilitado</span>}</td>
+                          <td className="acciones-tabla">
+                            <button className="btn small" title="Editar datos del estudiante"
+                              onClick={() => { setEditarE(e); setModal("editar-estudiante"); }}>✏</button>
+                          </td>
                         </tr>
                       ))}
                     </tbody>
@@ -179,7 +188,7 @@ export default function GruposCliente({
                         <tr key={s.id}>
                           <td><b>{String(s.numero).padStart(2, "0")}</b></td>
                           <td>{fmt(s.inicio)}</td>
-                          <td>{s.tema || "—"}</td>
+                          <td>{s.tema || "—"}{s.enlace_virtual && <> <a href={s.enlace_virtual} target="_blank" rel="noreferrer" title={s.enlace_virtual}>🎥</a></>}</td>
                           <td><span className="chip codigo">{s.codigo}</span></td>
                           <td><b>{s.presentes}</b> / {totalEst}</td>
                           <td dangerouslySetInnerHTML={{ __html: chipEstado(s.estado) }} />
@@ -219,6 +228,9 @@ export default function GruposCliente({
             if (manejar(await accionProgramarSesion(fd))) { setModal(null); setSesiones(await cargarSesiones(grupo.id)); }
           }}>
             <label>Tema de la clase <input name="tema" placeholder="Ej: Ecuaciones de segundo grado" /></label>
+            <label>🎥 Enlace de la clase virtual (Google Meet)
+              <input name="enlaceVirtual" type="url" placeholder="https://meet.google.com/xxx-xxxx-xxx" />
+            </label>
             <div className="fila-campos">
               <label>Fecha <input name="fecha" type="date" required /></label>
               <label>Hora <input name="hora" type="time" required /></label>
@@ -261,6 +273,74 @@ export default function GruposCliente({
           <p className="muted">Este QR es <b>permanente</b>: compártelo con los estudiantes. Cada vez que abras una sesión, al escanearlo registrarán la asistencia de la clase vigente (requieren iniciar sesión con su cuenta). Para publicarlo en el aula virtual, copia el enlace:</p>
           <button className="btn" style={{ width: "100%", marginTop: 6 }} onClick={() => navigator.clipboard.writeText(`${window.location.origin}/g/${grupo.codigo}`)}>📋 Copiar enlace del registro</button>
           <button className="btn primary" style={{ width: "100%", marginTop: 6 }} onClick={descargarPdfQr}>⬇ Descargar en PDF</button>
+        </Ventana>
+      )}
+
+      {/* ── Modal: Nuevo estudiante ── */}
+      {modal === "nuevo-estudiante" && grupo && (
+        <Ventana titulo={`👤 Agregar estudiante a ${grupo.nombre}`} onClose={() => setModal(null)}>
+          <p className="muted" style={{ marginTop: -6 }}>
+            Alta directa sin importación: el estudiante queda asignado a este grupo y podrá ingresar con su carnet.
+          </p>
+          <form action={async (fd) => {
+            fd.set("grupoId", String(grupo.id));
+            if (manejar(await accionCrearEstudiante(fd))) {
+              setModal(null);
+              setEstudiantes(await cargarEstudiantes(grupo.id));
+            }
+          }}>
+            <div className="fila-campos">
+              <label>Cédula (CI) <input name="cedula" required autoFocus placeholder="Ej: 10525690" /></label>
+              <label>Carrera <input name="carrera" placeholder="Ej: MEDICINA" /></label>
+            </div>
+            <label>Nombres <input name="nombres" required placeholder="Ej: Juan Pérez" /></label>
+            <div className="fila-campos">
+              <label>Apellido paterno <input name="apellidoPaterno" /></label>
+              <label>Apellido materno <input name="apellidoMaterno" /></label>
+            </div>
+            <div className="fila-campos">
+              <label>📱 Celular <input name="telefono" inputMode="tel" placeholder="Ej: 71234567" /></label>
+              <label>✉️ Correo <input name="correo" type="email" placeholder="correo@ejemplo.com" /></label>
+            </div>
+            <button className="btn primary" style={{ marginTop: 12 }} type="submit">Agregar estudiante</button>
+          </form>
+        </Ventana>
+      )}
+
+      {/* ── Modal: Editar estudiante ── */}
+      {modal === "editar-estudiante" && editarE && grupo && (
+        <Ventana titulo={`✏ Editar estudiante — ${editarE.nombre}`} onClose={() => setModal(null)}>
+          <p className="muted" style={{ marginTop: -6 }}>
+            Origen: {editarE.origen === "Excel" ? "lista oficial" : "autoregistro"} · Como administrador podés modificar todos los campos.
+          </p>
+          <form action={async (fd) => {
+            fd.set("id", String(editarE.id));
+            if (manejar(await accionEditarEstudiante(fd))) {
+              setModal(null);
+              setEstudiantes(await cargarEstudiantes(grupo.id));
+            }
+          }}>
+            <div className="fila-campos">
+              <label>Cédula (CI) <input name="cedula" defaultValue={editarE.cedula} required /></label>
+              <label>Carrera <input name="carrera" defaultValue={editarE.carrera || ""} placeholder="Ej: MEDICINA" /></label>
+            </div>
+            <label>Nombres <input name="nombres" defaultValue={editarE.nombres} required /></label>
+            <div className="fila-campos">
+              <label>Apellido paterno <input name="apellidoPaterno" defaultValue={editarE.apellido_paterno} /></label>
+              <label>Apellido materno <input name="apellidoMaterno" defaultValue={editarE.apellido_materno || ""} /></label>
+            </div>
+            <div className="fila-campos">
+              <label>📱 Celular <input name="telefono" defaultValue={editarE.telefono || ""} inputMode="tel" /></label>
+              <label>✉️ Correo <input name="correo" defaultValue={editarE.correo || ""} type="email" /></label>
+            </div>
+            <label>Grupo
+              <select name="grupoId" defaultValue={String(editarE.grupo_id ?? grupo.id)}>
+                <option value="">— sin grupo —</option>
+                {grupos.map(x => <option key={x.id} value={x.id}>{x.nombre} ({x.codigo})</option>)}
+              </select>
+            </label>
+            <button className="btn primary" style={{ marginTop: 12 }} type="submit">Guardar cambios</button>
+          </form>
         </Ventana>
       )}
 

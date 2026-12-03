@@ -6,6 +6,7 @@ import { revalidatePath } from "next/cache";
 import * as datos from "./datos";
 import { supabaseAuth } from "./supabase-auth";
 import { leerFilasEstudiantes } from "./excel";
+import { COOKIE_CARNET } from "./datos";
 
 const COOKIE = "ca_admin";
 
@@ -64,6 +65,39 @@ export async function accionAsignarGrupo(formData: FormData) {
   revalidatePath("/admin/grupos");
   return r;
 }
+export async function accionCrearEstudiante(formData: FormData) {
+  await requiereAdmin();
+  const grupo = formData.get("grupoId");
+  const r = await datos.crearEstudianteAdmin({
+    cedula: String(formData.get("cedula") || ""),
+    nombres: String(formData.get("nombres") || ""),
+    apellidoPaterno: String(formData.get("apellidoPaterno") || ""),
+    apellidoMaterno: String(formData.get("apellidoMaterno") || ""),
+    telefono: String(formData.get("telefono") || ""),
+    correo: String(formData.get("correo") || ""),
+    carrera: String(formData.get("carrera") || ""),
+    grupoId: grupo ? Number(grupo) : null,
+  });
+  revalidatePath("/admin/grupos");
+  revalidatePath("/admin");
+  return r;
+}
+export async function accionEditarEstudiante(formData: FormData) {
+  await requiereAdmin();
+  const grupo = formData.get("grupoId");
+  const r = await datos.actualizarEstudianteAdmin(Number(formData.get("id")), {
+    cedula: String(formData.get("cedula") || ""),
+    nombres: String(formData.get("nombres") || ""),
+    apellidoPaterno: String(formData.get("apellidoPaterno") || ""),
+    apellidoMaterno: String(formData.get("apellidoMaterno") || ""),
+    telefono: String(formData.get("telefono") || ""),
+    correo: String(formData.get("correo") || ""),
+    carrera: String(formData.get("carrera") || ""),
+    grupoId: grupo === "" ? null : grupo !== null ? Number(grupo) : undefined,
+  });
+  revalidatePath("/admin/grupos");
+  return r;
+}
 export async function accionAbrirSesion(formData: FormData) {
   await requiereAdmin();
   const r = await datos.abrirSesion(Number(formData.get("id")));
@@ -91,6 +125,7 @@ export async function accionProgramarSesion(formData: FormData) {
     Number(formData.get("duracion") || 90),
     formData.get("fecha") && formData.get("hora")
       ? `${formData.get("fecha")}T${formData.get("hora")}` : undefined,
+    String(formData.get("enlaceVirtual") || "") || undefined,
   );
   revalidatePath("/admin/grupos");
   revalidatePath("/admin/en-vivo");
@@ -161,6 +196,18 @@ export async function accionVincularEstudiante(cedula: string): Promise<{ error?
   return {};
 }
 
+/** Ingreso sin autenticación (modo 0): valida el carnet y abre la sesión con una cookie. */
+export async function accionIngresarPorCarnet(_prev: unknown, formData: FormData): Promise<{ error?: string }> {
+  if (await datos.autenticacionSistema()) return { error: "El sistema está configurado para requerir autenticación." };
+  const r = await datos.validarCarnet(String(formData.get("cedula") || ""));
+  if ("error" in r && r.error) return { error: r.error };
+  const c = await cookies();
+  c.set(COOKIE_CARNET, (r as { estudiante: { cedula: string } }).estudiante.cedula, {
+    httpOnly: true, sameSite: "lax", path: "/", maxAge: 60 * 60 * 8,
+  });
+  redirect("/estudiante");
+}
+
 /** Actualiza el perfil desde el portal (reglas de bloqueo según el origen de la ficha). */
 export async function accionActualizarPerfil(_prev: unknown, formData: FormData): Promise<{ error?: string; mensaje?: string }> {
   const user = await datos.usuarioActual();
@@ -175,9 +222,9 @@ export async function accionActualizarPerfil(_prev: unknown, formData: FormData)
   return { mensaje: "Datos actualizados correctamente" };
 }
 
-/** Check-in con la cuenta autenticada: reutiliza marcarAsistencia con la cédula de la ficha. */
+/** Check-in con el estudiante de la sesión actual (cuenta autenticada o carnet sin auth). */
 export async function accionRegistrarAsistenciaAuth(_prev: unknown, formData: FormData) {
-  const ficha = await datos.estudianteAutenticado();
+  const ficha = await datos.estudianteSesionActual();
   if (!ficha) return { error: "Tu sesión expiró. Vuelve a ingresar." };
   const r = await datos.marcarAsistencia({
     codigoGrupo: String(formData.get("codigoGrupo") || "") || undefined,

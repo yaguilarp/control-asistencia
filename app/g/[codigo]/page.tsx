@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 import { supabaseServer as sb } from "@/lib/supabase";
-import { estudianteAutenticado, nombreCompleto } from "@/lib/datos";
+import { autenticacionSistema, estudianteSesionActual, nombreCompleto } from "@/lib/datos";
 import CheckinClient from "@/components/CheckinClient";
 
 export const dynamic = "force-dynamic";
@@ -8,9 +8,11 @@ export const dynamic = "force-dynamic";
 export default async function PaginaQrGrupo({ params }: { params: Promise<{ codigo: string }> }) {
   const { codigo } = await params;
 
-  // El registro de asistencia exige cuenta de estudiante autenticada y vinculada.
-  const ficha = await estudianteAutenticado();
-  if (!ficha) redirect(`/estudiante/ingresar?next=${encodeURIComponent(`/g/${codigo}`)}`);
+  // Modo autenticado (1): exige cuenta vinculada. Modo sin auth (0): usa la
+  // cookie de carnet si hay sesión abierta; si no, el formulario pedirá la cédula.
+  const modoAuth = await autenticacionSistema();
+  const ficha = await estudianteSesionActual();
+  if (modoAuth && !ficha) redirect(`/estudiante/ingresar?next=${encodeURIComponent(`/g/${codigo}`)}`);
 
   const { data: grupo } = await sb.from("grupo").select("*").eq("codigo", codigo.toUpperCase()).maybeSingle();
 
@@ -79,7 +81,7 @@ export default async function PaginaQrGrupo({ params }: { params: Promise<{ codi
         inicio={abierta.inicio}
         abierto={dentroVentana}
         proxima={null}
-        autenticado={{ nombre: nombreCompleto(ficha) }}
+        autenticado={ficha ? { nombre: nombreCompleto(ficha) } : undefined}
       />
     </div>
   );

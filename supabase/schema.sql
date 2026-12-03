@@ -138,5 +138,6 @@ create index if not exists estudiante_grupo_id_idx on estudiante(grupo_id);
 alter table sesion_clase add column if not exists enlace_virtual text;
 -- 1 = requiere cuenta (Google/correo); 0 = acceso directo por carnet (por defecto)
 insert into parametro (clave, valor, descripcion) values
-  ('autenticacion_sistema', '0', 'Autenticación del sistema: 1 = requiere cuenta (Google/correo); 0 = acceso directo por carnet, sin autenticación')
+  ('autenticacion_sistema', '0', 'Autenticación del sistema: 1 = requiere cuenta (Google/correo); 0 = acceso directo por carnet, sin autenticación'),
+  ('zona_horaria', 'America/La_Paz', 'Zona horaria del instituto para programar sesiones (por defecto Bolivia, UTC-4)')
 on conflict (clave) do nothing;

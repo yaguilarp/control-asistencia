@@ -30,8 +30,12 @@ export default function GruposCliente({
   const [estudiantes, setEstudiantes] = useState<EstudianteFila[]>([]);
   const [sesiones, setSesiones] = useState<SesionFila[]>([]);
   const [aviso, setAviso] = useState<{ texto: string; tipo: string } | null>(null);
-  const [modal, setModal] = useState<string | null>(null); // programar | editar | qr | singrupo | editar-estudiante
+  const [modal, setModal] = useState<string | null>(null); // programar | editar | qr | singrupo | editar-estudiante | nuevo-estudiante
   const [editarE, setEditarE] = useState<EstudianteFila | null>(null);
+  // Datos del formulario de programación: se conservan si la validación falla.
+  const [prog, setProg] = useState({ tema: "", fecha: "", hora: "", duracion: "90", enlace: "" });
+  const progSet = (k: keyof typeof prog) => (ev: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
+    setProg(prev => ({ ...prev, [k]: ev.target.value }));
   const [qrImagen, setQrImagen] = useState<string | null>(null);
   const [sinGrupoLista, setSinGrupoLista] = useState<SinGrupo[]>([]);
   const [asignarA, setAsignarA] = useState<number | null>(null);
@@ -222,25 +226,29 @@ export default function GruposCliente({
       {/* ── Modal: Programar sesión ── */}
       {modal === "programar" && grupo && (
         <Ventana titulo="🗓 Programar sesión de clase" onClose={() => setModal(null)}>
-          <p className="muted">La sesión quedará <b>Programada</b>: el QR del grupo la reflejará automáticamente y el registro se habilitará solo a la fecha y hora indicadas.</p>
+          <p className="muted">La sesión quedará <b>Programada</b>: el QR del grupo la reflejará automáticamente y el registro se habilitará solo a la fecha y hora indicadas (hora de Bolivia).</p>
           <form action={async (fd) => {
             fd.set("grupoId", String(grupo.id));
-            if (manejar(await accionProgramarSesion(fd))) { setModal(null); setSesiones(await cargarSesiones(grupo.id)); }
+            if (manejar(await accionProgramarSesion(fd))) {
+              setModal(null);
+              setProg({ tema: "", fecha: "", hora: "", duracion: "90", enlace: "" });
+              setSesiones(await cargarSesiones(grupo.id));
+            }
+            // Si falla, los campos conservan lo escrito (estado controlado).
           }}>
-            <label>Tema de la clase <input name="tema" placeholder="Ej: Ecuaciones de segundo grado" /></label>
+            <label>Tema de la clase <input name="tema" value={prog.tema} onChange={progSet("tema")} placeholder="Ej: Ecuaciones de segundo grado" /></label>
             <label>🎥 Enlace de la clase virtual (Google Meet)
-              <input name="enlaceVirtual" type="url" placeholder="https://meet.google.com/xxx-xxxx-xxx" />
+              <input name="enlaceVirtual" type="url" value={prog.enlace} onChange={progSet("enlace")} placeholder="https://meet.google.com/xxx-xxxx-xxx" />
             </label>
             <div className="fila-campos">
-              <label>Fecha <input name="fecha" type="date" required /></label>
-              <label>Hora <input name="hora" type="time" required /></label>
+              <label>Fecha <input name="fecha" type="date" required value={prog.fecha} onChange={progSet("fecha")} /></label>
+              <label>Hora (Bolivia) <input name="hora" type="time" required value={prog.hora} onChange={progSet("hora")} /></label>
               <label>Duración
-                <select name="duracion" defaultValue="90">
+                <select name="duracion" value={prog.duracion} onChange={progSet("duracion")}>
                   <option value="30">30 min</option><option value="60">1 hora</option>
                   <option value="90">1 h 30 min</option><option value="120">2 horas</option>
                 </select>
               </label>
-              <label className="c-url">URL base del QR <input name="base" placeholder="Automático: dominio actual" /></label>
             </div>
             <p className="muted">Se creará código QR para el control de asistencia estudiantil.</p>
             <button className="btn primary" style={{ marginTop: 12 }} type="submit">Programar sesión</button>

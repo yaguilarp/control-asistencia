@@ -14,3 +14,9 @@ alter table sesion_clase add column if not exists enlace_virtual text;
 insert into parametro (clave, valor, descripcion) values
   ('autenticacion_sistema', '0', 'Autenticación del sistema: 1 = requiere cuenta (Google/correo); 0 = acceso directo por carnet, sin autenticación')
 on conflict (clave) do nothing;
+
+-- Zona horaria para interpretar las fechas/horas programadas por el docente
+-- (importante en despliegues cuyo servidor corre en UTC, como Vercel).
+insert into parametro (clave, valor, descripcion) values
+  ('zona_horaria', 'America/La_Paz', 'Zona horaria del instituto para programar sesiones (por defecto Bolivia, UTC-4)')
+on conflict (clave) do nothing;

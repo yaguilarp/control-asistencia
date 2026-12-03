@@ -268,6 +268,28 @@ async function codigoUnicoSesion() {
   }
 }
 
+/**
+ * Convierte "YYYY-MM-DDTHH:mm" (hora local del instituto, según la zona
+ * configurada) a un instante UTC correcto. Sin esto, un servidor en UTC
+ * (Vercel) interpretaría la hora local y las sesiones programadas quedarían
+ * "en el pasado".
+ */
+export function utcDesdeHoraLocal(fechaHora: string, zonaHoraria: string): Date {
+  const [fecha, hora = "00:00"] = fechaHora.split("T");
+  const [y, m, d] = fecha.split("-").map(Number);
+  const [hh, mm] = hora.split(":").map(Number);
+  const comoUTC = Date.UTC(y, m - 1, d, hh, mm);
+  // Qué hora UTC muestra la zona horaria en ese instante → desfase a aplicar
+  const fmt = new Intl.DateTimeFormat("en-US", {
+    timeZone: zonaHoraria, hour12: false,
+    year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit",
+  });
+  const p = Object.fromEntries(fmt.formatToParts(new Date(comoUTC)).map(x => [x.type, x.value]));
+  const hUTC = +p.hour === 24 ? 0 : +p.hour;
+  const desfasaje = comoUTC - Date.UTC(+p.year, +p.month - 1, +p.day, hUTC, +p.minute);
+  return new Date(comoUTC + desfasaje);
+}
+
 export async function crearSesion(grupoId: number, tema: string, duracionMin: number, fechaHora?: string, enlaceVirtual?: string) {
   const { data: grupo } = await sb.from("grupo").select("*").eq("id", grupoId).maybeSingle();
   if (!grupo) return error("Grupo no encontrado", 404);
@@ -275,7 +297,8 @@ export async function crearSesion(grupoId: number, tema: string, duracionMin: nu
   if (duracionMin < 5 || duracionMin > 480) return error("La duración debe estar entre 5 y 480 minutos");
 
   const programada = !!fechaHora;
-  const inicio = new Date(fechaHora!);
+  const p = await parametros();
+  const inicio = programada ? utcDesdeHoraLocal(fechaHora!, p.zona_horaria || "America/La_Paz") : new Date();
   if (programada && inicio.getTime() <= Date.now()) return error("La fecha y hora de la sesión debe ser en el futuro");
   const fin = new Date(inicio.getTime() + duracionMin * 60000);
 
@@ -742,7 +765,7 @@ export async function listarParametros() {
 }
 export async function guardarParametros(lista: { clave: string; valor: string }[]) {
   const permitidas = new Set(["UmbralHabilitacion", "InasistenciasConsecutivasAlerta", "InasistenciasTotalesAlerta",
-    "MargenProximoLimite", "PeriodoInicio", "PeriodoFin", "Examen1Fecha", "Examen2Fecha", "autenticacion_sistema"]);
+    "MargenProximoLimite", "PeriodoInicio", "PeriodoFin", "Examen1Fecha", "Examen2Fecha", "autenticacion_sistema", "zona_horaria"]);
   for (const p of lista) {
     if (!permitidas.has(p.clave)) continue;
     await sb.from("parametro").update({ valor: p.valor.trim() }).eq("clave", p.clave);

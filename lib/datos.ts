@@ -1,8 +1,11 @@
 import { supabaseServer as sb } from "./supabase";
+import { supabaseAuth } from "./supabase-auth";
 
 /* ══════════════ Tipos ══════════════ */
 export interface Grupo { id: number; codigo: string; nombre: string; descripcion: string | null; fecha_inicio: string | null; fecha_fin: string | null; estado: string; }
-export interface Estudiante { id: number; cedula: string; nombres: string; apellido_paterno: string; apellido_materno: string | null; apellidos_nombres: string | null; telefono: string | null; correo: string | null; token: string; activo: boolean; grupo_id: number | null; }
+export interface Estudiante { id: number; cedula: string; nombres: string; apellido_paterno: string; apellido_materno: string | null; apellidos_nombres: string | null; telefono: string | null; correo: string | null; token: string; activo: boolean; grupo_id: number | null; user_id: string | null; origen: string; carrera: string | null; }
+export interface FilaExcel { ci: string; apellidosNombres: string; grupo: string; carrera: string; celular: string; correo: string; }
+export interface ResumenImportacion { gruposCreados: number; gruposExistentes: number; estudiantesCreados: number; estudiantesActualizados: number; filasOmitidas: number; errores: string[]; }
 export interface Sesion { id: number; grupo_id: number; numero: number; codigo: string; tema: string | null; inicio: string; cierre_previsto: string | null; cerrada_at: string | null; estado: string; }
 export interface FilaAsistencia { id: number; sesion_id: number; estudiante_id: number; fecha_registro: string; estado: string; }
 
@@ -669,7 +672,7 @@ export async function registrarEstudiante(p: {
     apellido_materno: p.apellidoMaterno.trim(),
     apellidos_nombres: [p.nombres?.trim(), p.apellidoPaterno?.trim(), p.apellidoMaterno.trim()].filter(Boolean).join(" "),
     telefono: p.telefono?.trim() || null, correo: p.correo?.trim() || null,
-    grupo_id: null, activo: true,
+    grupo_id: null, activo: true, origen: "Autoregistro",
   });
   if (err) return error(err);
   await auditar("registro-publico", "RegistrarEstudiante",
@@ -680,4 +683,172 @@ export async function registrarEstudiante(p: {
 export async function estudiantePorToken(token: string) {
   const { data } = await sb.from("estudiante").select("*").eq("token", token).eq("activo", true).maybeSingle();
   return data;
+}
+
+/* ══════════════ Cuentas de estudiante (Supabase Auth) ══════════════ */
+
+/** Usuario de Supabase Auth de la sesión actual (o null). */
+export async function usuarioActual() {
+  const supabase = await supabaseAuth();
+  const { data: { user } } = await supabase.auth.getUser();
+  return user;
+}
+
+/** Ficha de estudiante vinculada a la sesión actual (o null si no hay sesión o vinculación). */
+export async function estudianteAutenticado(): Promise<Estudiante | null> {
+  const user = await usuarioActual();
+  if (!user) return null;
+  const { data } = await sb.from("estudiante").select("*").eq("user_id", user.id).maybeSingle();
+  return data ?? null;
+}
+
+/** Busca la ficha por carnet (cédula) para el paso de vinculación — sin asociar nada. */
+export async function buscarFichaPorCedula(cedula: string) {
+  const ci = cedula.trim();
+  if (ci.length < 5) return error("Ingresa tu número de carnet (cédula)");
+  const { data: ficha } = await sb.from("estudiante").select("*").eq("cedula", ci).eq("activo", true).maybeSingle();
+  if (!ficha) return error("Ese carnet no está en la base de datos. Si te registraste recién, espera a que tu docente cargue la lista o regístrate en /acceso.", 404);
+  if (ficha.user_id) return error("Ese carnet ya tiene una cuenta asociada. Inicia sesión con esa cuenta.", 409);
+  const { data: g } = ficha.grupo_id ? await sb.from("grupo").select("nombre").eq("id", ficha.grupo_id).maybeSingle() : { data: null };
+  return {
+    cedula: ficha.cedula, nombre: nombreCompleto(ficha),
+    grupo: g?.nombre ?? "Sin grupo asignado", carrera: ficha.carrera, origen: ficha.origen,
+  };
+}
+
+/** Asocia la cuenta autenticada con la ficha indicada por carnet. */
+export async function vincularEstudiante(p: { userId: string; email?: string; cedula: string }) {
+  const ci = p.cedula.trim();
+  if (ci.length < 5) return error("Ingresa tu número de carnet (cédula)");
+  const { data: ficha } = await sb.from("estudiante").select("*").eq("cedula", ci).eq("activo", true).maybeSingle();
+  if (!ficha) return error("Ese carnet no está en la base de datos. Contacta a tu docente.", 404);
+  if (ficha.user_id && ficha.user_id !== p.userId) return error("Ese carnet ya está asociado a otra cuenta", 409);
+  const upd: Record<string, unknown> = { user_id: p.userId };
+  if (!ficha.correo && p.email) upd.correo = p.email;
+  const { error: err } = await sb.from("estudiante").update(upd).eq("id", ficha.id);
+  if (err) return error(err.message);
+  await auditar("estudiante", "VincularCuenta", `${nombreCompleto(ficha)} (${ficha.cedula}) asoció su cuenta de acceso`);
+  return { ok: true, estudiante: ficha };
+}
+
+/** Intenta vincular por coincidencia de correo (login con Google / confirmación por email). */
+export async function autoVincularPorCorreo(userId: string, correo?: string | null) {
+  if (!correo) return false;
+  const { data: ficha } = await sb.from("estudiante").select("id")
+    .ilike("correo", correo).is("user_id", null).eq("activo", true).limit(1).maybeSingle();
+  if (!ficha) return false;
+  const { error: err } = await sb.from("estudiante").update({ user_id: userId }).eq("id", ficha.id);
+  if (err) return false;
+  await auditar("estudiante", "VincularCuenta", `Cuenta vinculada automáticamente por correo (${correo})`);
+  return true;
+}
+
+/**
+ * Actualiza el perfil desde el portal del estudiante.
+ * Ficha de la lista oficial (origen 'Excel'): solo celular y correo.
+ * Autoregistro: además nombres y apellidos. Nunca cédula, grupo ni carrera.
+ */
+export async function actualizarPerfil(p: { userId: string; datos: Record<string, string> }) {
+  const { data: ficha } = await sb.from("estudiante").select("*").eq("user_id", p.userId).maybeSingle();
+  if (!ficha) return error("Tu cuenta aún no está vinculada a una ficha de estudiante", 409);
+
+  const pedidos = Object.keys(p.datos);
+  const permitidos = ficha.origen === "Excel" ? ["telefono", "correo"] : ["nombres", "apellidoPaterno", "apellidoMaterno", "telefono", "correo"];
+  if (pedidos.some(k => !permitidos.includes(k)))
+    return error(ficha.origen === "Excel"
+      ? "Tu ficha proviene de la lista oficial: solo puedes modificar tu celular y tu correo"
+      : "No tienes permiso para modificar esos campos", 403);
+
+  const upd: Record<string, unknown> = {};
+  if ("telefono" in p.datos) {
+    const tel = p.datos.telefono.replace(/\D/g, "");
+    if (tel && tel.length < 7) return error("El celular debe tener al menos 7 dígitos");
+    upd.telefono = tel || null;
+  }
+  if ("correo" in p.datos) {
+    const correo = p.datos.correo.trim();
+    if (correo && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(correo)) return error("Correo electrónico no válido");
+    upd.correo = correo || null;
+  }
+  if ("nombres" in p.datos) {
+    if (!p.datos.nombres.trim()) return error("El nombre es obligatorio");
+    upd.nombres = p.datos.nombres.trim();
+  }
+  if ("apellidoPaterno" in p.datos) upd.apellido_paterno = p.datos.apellidoPaterno.trim();
+  if ("apellidoMaterno" in p.datos) upd.apellido_materno = p.datos.apellidoMaterno.trim() || null;
+
+  if (!Object.keys(upd).length) return { ok: true };
+  const { error: err } = await sb.from("estudiante").update(upd).eq("id", ficha.id);
+  if (err) return error(err.message);
+  await auditar("estudiante", "ActualizarPerfil", `${nombreCompleto(ficha)} (${ficha.cedula}) actualizó: ${pedidos.join(", ")}`);
+  return { ok: true };
+}
+
+/* ══════════════ Importación de la lista oficial (Excel) ══════════════ */
+
+/** Divide "Paterno Materno Nombres..." en campos separados. */
+export function dividirNombreCompleto(texto: string) {
+  const tok = texto.trim().split(/\s+/);
+  if (tok.length === 1) return { nombres: tok[0], paterno: "", materno: null };
+  if (tok.length === 2) return { nombres: tok[1], paterno: tok[0], materno: null };
+  return { nombres: tok.slice(2).join(" "), paterno: tok[0], materno: tok[1] };
+}
+
+/**
+ * Crea/actualiza grupos y estudiantes desde la lista oficial.
+ * Los grupos conservan el nombre del Excel; los estudiantes se emparejan por CI:
+ * los existentes se completan con la lista oficial y quedan con origen 'Excel'
+ * (bloqueados salvo celular y correo). El celular/correo del Excel solo
+ * sobrescribe si el campo estaba vacío, para no pisar ediciones del estudiante.
+ */
+export async function importarDesdeExcel(filas: FilaExcel[]): Promise<ResumenImportacion> {
+  const resumen: ResumenImportacion = { gruposCreados: 0, gruposExistentes: 0, estudiantesCreados: 0, estudiantesActualizados: 0, filasOmitidas: 0, errores: [] };
+
+  const gruposId = new Map<string, number>();
+  for (const nombreGrupo of [...new Set(filas.map(f => f.grupo).filter(Boolean))]) {
+    const { data: existente } = await sb.from("grupo").select("id").eq("nombre", nombreGrupo).maybeSingle();
+    if (existente) { gruposId.set(nombreGrupo, existente.id); resumen.gruposExistentes++; continue; }
+    const m = nombreGrupo.match(/Grupo\s*(\d+)/i);
+    let codigo = m ? `PREU2027-G${m[1]}` : `G-${codigoAleatorio()}`;
+    while ((await sb.from("grupo").select("id").eq("codigo", codigo).maybeSingle()).data) codigo = `G-${codigoAleatorio()}`;
+    const { data: g, err } = await insertar("grupo", { codigo, nombre: nombreGrupo, descripcion: "Importado de la lista oficial", estado: "Activo" });
+    if (err || !g) { resumen.errores.push(`Grupo «${nombreGrupo}»: ${err ?? "sin datos"}`); continue; }
+    gruposId.set(nombreGrupo, (g as unknown as { id: number }).id);
+    resumen.gruposCreados++;
+  }
+
+  for (const f of filas) {
+    const ci = f.ci.trim();
+    if (!ci || !f.apellidosNombres?.trim()) { resumen.filasOmitidas++; continue; }
+    const { nombres, paterno, materno } = dividirNombreCompleto(f.apellidosNombres);
+    const grupo_id = gruposId.get(f.grupo) ?? null;
+
+    const { data: ficha } = await sb.from("estudiante").select("*").eq("cedula", ci).maybeSingle();
+    if (ficha) {
+      const upd: Record<string, unknown> = {
+        apellidos_nombres: f.apellidosNombres.trim(), nombres, apellido_paterno: paterno,
+        apellido_materno: materno, origen: "Excel",
+      };
+      if (f.carrera?.trim()) upd.carrera = f.carrera.trim();
+      if (grupo_id) upd.grupo_id = grupo_id;
+      if (!(ficha.telefono ?? "").trim() && f.celular?.trim()) upd.telefono = f.celular.trim();
+      if (!(ficha.correo ?? "").trim() && f.correo?.trim()) upd.correo = f.correo.trim();
+      const { error: err } = await sb.from("estudiante").update(upd).eq("id", ficha.id);
+      if (err) resumen.errores.push(`CI ${ci}: ${err.message}`);
+      else resumen.estudiantesActualizados++;
+    } else {
+      const { error: err } = await sb.from("estudiante").insert({
+        cedula: ci, nombres, apellido_paterno: paterno, apellido_materno: materno,
+        apellidos_nombres: f.apellidosNombres.trim(),
+        telefono: f.celular?.trim() || null, correo: f.correo?.trim() || null,
+        carrera: f.carrera?.trim() || null, grupo_id, activo: true, origen: "Excel",
+      });
+      if (err) resumen.errores.push(`CI ${ci}: ${err.message}`);
+      else resumen.estudiantesCreados++;
+    }
+  }
+
+  await auditar("admin", "ImportarListaExcel",
+    `Grupos +${resumen.gruposCreados} (= ${resumen.gruposExistentes}); estudiantes +${resumen.estudiantesCreados} / act. ${resumen.estudiantesActualizados}; omitidas ${resumen.filasOmitidas}; errores ${resumen.errores.length}`);
+  return resumen;
 }

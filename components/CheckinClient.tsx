@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState } from "react";
-import { accionRegistrarAsistencia } from "@/lib/acciones";
+import { accionRegistrarAsistencia, accionRegistrarAsistenciaAuth } from "@/lib/acciones";
 
 type Resultado = {
   error?: string;
@@ -16,7 +16,7 @@ type Resultado = {
 };
 
 export default function CheckinClient({
-  modo, codigo, grupo, numero, tema, inicio, abierto, proxima,
+  modo, codigo, grupo, numero, tema, inicio, abierto, proxima, autenticado,
 }: {
   modo: "sesion" | "grupo";
   codigo: string;
@@ -26,8 +26,10 @@ export default function CheckinClient({
   inicio?: string;
   abierto: boolean;
   proxima?: string | null;
+  autenticado?: { nombre: string };
 }) {
-  const [resultado, accion, pendiente] = useActionState<Resultado, FormData>(accionRegistrarAsistencia, {});
+  const [resultado, accion, pendiente] = useActionState<Resultado, FormData>(
+    autenticado ? accionRegistrarAsistenciaAuth : accionRegistrarAsistencia, {});
   const pct = typeof resultado.porcentaje === "number" ? Math.min(resultado.porcentaje, 100) : 0;
   const elegible = !!resultado.elegibleExamen;
 
@@ -50,22 +52,40 @@ export default function CheckinClient({
         </p>
         <form action={accion}>
           <input type="hidden" name={modo === "grupo" ? "codigoGrupo" : "codigo"} value={codigo} />
-          <label>Tu cédula</label>
-          <input name="cedula" placeholder="Ej: 40212345678" required autoFocus />
+          {autenticado ? (
+            <p className="centro" style={{ margin: "10px 0" }}>
+              👤 Conectado como <b>{autenticado.nombre}</b>
+            </p>
+          ) : (
+            <>
+              <label>Tu cédula</label>
+              <input name="cedula" placeholder="Ej: 40212345678" required autoFocus />
+            </>
+          )}
           <button className="btn" style={{ marginTop: 10 }} type="submit" disabled={pendiente}>
-            {pendiente ? "Registrando…" : "✅ Registrar con cédula"}
+            {pendiente ? "Registrando…" : autenticado ? "✅ Registrar mi asistencia" : "✅ Registrar con cédula"}
           </button>
         </form>
-        <p className="muted" style={{ marginTop: 12, fontSize: 12.5 }}>
-          ℹ️ Al registrar tu asistencia, el grupo se te asignará automáticamente si aún no tienes uno.
-          Si aún no tienes cuenta, <a href="/acceso">regístrate aquí</a>.
-        </p>
+        {!autenticado && (
+          <p className="muted" style={{ marginTop: 12, fontSize: 12.5 }}>
+            ℹ️ Al registrar tu asistencia, el grupo se te asignará automáticamente si aún no tienes uno.
+            Si aún no tienes cuenta, <a href="/acceso">regístrate aquí</a>.
+          </p>
+        )}
+        {autenticado && !abierto && (
+          <p className="muted centro" style={{ marginTop: 12 }}>
+            El registro está habilitado únicamente dentro del tiempo programado por tu docente.
+          </p>
+        )}
       </div>
 
       {resultado.error && (
         <div className="card">
           <p className="error-caja">{resultado.error}</p>
-          {resultado.error.includes("registrado con esa cédula") && (
+          {resultado.error.includes("Tu sesión expiró") && (
+            <p className="muted"><a href="/estudiante/ingresar">Volver a ingresar →</a></p>
+          )}
+          {!autenticado && resultado.error.includes("registrado con esa cédula") && (
             <p className="muted"><a href="/acceso">Regístrate aquí →</a></p>
           )}
         </div>
@@ -90,6 +110,7 @@ export default function CheckinClient({
               ? <>Llevas <b>{resultado.porcentaje}%</b> — <span className="chip ok">🎓 Habilitado para el examen final</span></>
               : <>Llevas <b>{resultado.porcentaje}%</b> — necesitas <b>80%</b> para habilitarte al examen final</>}
           </p>
+          {autenticado && <a className="btn ghost" href="/estudiante">Ir a mi portal →</a>}
         </div>
       )}
     </>

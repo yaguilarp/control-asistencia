@@ -1,10 +1,17 @@
+import { redirect } from "next/navigation";
 import { supabaseServer as sb } from "@/lib/supabase";
+import { estudianteAutenticado, nombreCompleto } from "@/lib/datos";
 import CheckinClient from "@/components/CheckinClient";
 
 export const dynamic = "force-dynamic";
 
 export default async function PaginaQrGrupo({ params }: { params: Promise<{ codigo: string }> }) {
   const { codigo } = await params;
+
+  // El registro de asistencia exige cuenta de estudiante autenticada y vinculada.
+  const ficha = await estudianteAutenticado();
+  if (!ficha) redirect(`/estudiante/ingresar?next=${encodeURIComponent(`/g/${codigo}`)}`);
+
   const { data: grupo } = await sb.from("grupo").select("*").eq("codigo", codigo.toUpperCase()).maybeSingle();
 
   if (!grupo) {
@@ -72,6 +79,7 @@ export default async function PaginaQrGrupo({ params }: { params: Promise<{ codi
         inicio={abierta.inicio}
         abierto={dentroVentana}
         proxima={null}
+        autenticado={{ nombre: nombreCompleto(ficha) }}
       />
     </div>
   );

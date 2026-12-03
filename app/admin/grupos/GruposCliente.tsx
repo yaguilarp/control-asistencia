@@ -11,7 +11,7 @@ import {
 } from "@/lib/acciones";
 
 type GrupoConConteo = Grupo & { estudiantes: number; sesiones: number; sesionesCerradas: number; sesionAbiertaId: number | null };
-type EstudianteFila = { id: number; nombre: string; cedula: string; porcentaje: number; totalSesiones: number; asistencias: number; elegible: boolean; correo: string | null; telefono: string | null };
+type EstudianteFila = { id: number; nombre: string; cedula: string; porcentaje: number; totalSesiones: number; asistencias: number; elegible: boolean; correo: string | null; telefono: string | null; carrera: string | null; origen: string };
 type SesionFila = { id: number; numero: number; codigo: string; tema: string | null; inicio: string; estado: string; presentes: number };
 type SinGrupo = { id: number; nombre: string; cedula: string };
 
@@ -148,12 +148,14 @@ export default function GruposCliente({
                   <p className="vacio">Sin estudiantes todavía. La lista se genera automáticamente cuando los estudiantes registran sus datos en el formulario de acceso y quedan asignados a este grupo.</p>
                 ) : (
                   <table className="tabla">
-                    <thead><tr><th>Estudiante</th><th>Cédula</th><th>% Asistencia</th><th>Examen final</th></tr></thead>
+                    <thead><tr><th>Estudiante</th><th>Cédula</th><th>Carrera</th><th>Origen</th><th>% Asistencia</th><th>Examen final</th></tr></thead>
                     <tbody>
                       {estudiantes.map(e => (
                         <tr key={e.id}>
                           <td><strong>{e.nombre}</strong><div className="muted">{e.correo || e.telefono || ""}</div></td>
                           <td>{e.cedula}</td>
+                          <td>{e.carrera || "—"}</td>
+                          <td>{e.origen === "Excel" ? <span className="chip info">Lista oficial</span> : <span className="chip">Autoregistro</span>}</td>
                           <td><div className="pct"><div className="bar"><div className={`fill ${e.porcentaje >= 80 ? "ok" : "warn"}`} style={{ width: Math.min(e.porcentaje, 100) }} /></div><span>{e.porcentaje}%</span></div>
                             <div className="muted">{e.asistencias} de {e.totalSesiones} sesiones</div></td>
                           <td>{e.totalSesiones === 0 ? <span className="chip">Sin sesiones</span> : e.elegible ? <span className="chip ok">✓ Habilitado</span> : <span className="chip err">✗ No habilitado</span>}</td>
@@ -256,8 +258,9 @@ export default function GruposCliente({
             {qrImagen ? <img src={qrImagen} alt="QR del grupo" /> : <p className="muted">Generando…</p>}
             <p className="muted" style={{ margin: "6px 0 0" }}>Apunta a: <b>{typeof window !== "undefined" ? window.location.origin : ""}/g/{grupo.codigo}</b></p>
           </div>
-          <p className="muted">Este QR es <b>permanente</b>: compártelo con los estudiantes. Cada vez que abras una sesión, al escanearlo registrarán la asistencia de la clase vigente y el grupo se les asignará automáticamente si aún no tienen uno.</p>
-          <button className="btn primary" style={{ width: "100%", marginTop: 10 }} onClick={descargarPdfQr}>⬇ Descargar en PDF</button>
+          <p className="muted">Este QR es <b>permanente</b>: compártelo con los estudiantes. Cada vez que abras una sesión, al escanearlo registrarán la asistencia de la clase vigente (requieren iniciar sesión con su cuenta). Para publicarlo en el aula virtual, copia el enlace:</p>
+          <button className="btn" style={{ width: "100%", marginTop: 6 }} onClick={() => navigator.clipboard.writeText(`${window.location.origin}/g/${grupo.codigo}`)}>📋 Copiar enlace del registro</button>
+          <button className="btn primary" style={{ width: "100%", marginTop: 6 }} onClick={descargarPdfQr}>⬇ Descargar en PDF</button>
         </Ventana>
       )}
 

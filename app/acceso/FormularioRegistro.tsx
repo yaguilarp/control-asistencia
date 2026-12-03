@@ -43,7 +43,10 @@ export default function FormularioRegistro() {
       {estado?.mensaje && (
         <div className="exito-caja" style={{ marginTop: 12 }}>
           ✅ {estado.mensaje}
-          <p className="muted" style={{ margin: "6px 0 0" }}>Tu usuario será tu cédula: <b>{estado.usuario}</b></p>
+          <p className="muted" style={{ margin: "6px 0 0" }}>
+            Ahora crea tu cuenta en <a href="/estudiante/ingresar">Acceso del estudiante → «Crear cuenta»</a> con tu
+            cédula <b>{estado.usuario}</b> y tu celular. Si tu CI figura en la lista oficial, tus datos se completarán automáticamente.
+          </p>
         </div>
       )}
     </>

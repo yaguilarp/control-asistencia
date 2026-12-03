@@ -1,10 +1,17 @@
+import { redirect } from "next/navigation";
 import { supabaseServer as sb } from "@/lib/supabase";
+import { estudianteAutenticado, nombreCompleto } from "@/lib/datos";
 import CheckinClient from "@/components/CheckinClient";
 
 export const dynamic = "force-dynamic";
 
 export default async function PaginaCheckin({ params }: { params: Promise<{ codigo: string }> }) {
   const { codigo } = await params;
+
+  // El registro de asistencia exige cuenta de estudiante autenticada y vinculada.
+  const ficha = await estudianteAutenticado();
+  if (!ficha) redirect(`/estudiante/ingresar?next=${encodeURIComponent(`/s/${codigo}`)}`);
+
   const { data: s } = await sb.from("sesion_clase").select("*, grupo:grupo_id(nombre)").eq("codigo", codigo.toUpperCase()).maybeSingle();
 
   if (!s) {
@@ -54,7 +61,7 @@ export default async function PaginaCheckin({ params }: { params: Promise<{ codi
           <p className="muted">⏱ La ventana de registro cierra a las {new Date(s.cierre_previsto).toLocaleTimeString("es", { hour: "2-digit", minute: "2-digit" })}</p>
         )}
       </div>
-      <CheckinClient modo="sesion" codigo={s.codigo} grupo={grupo} numero={s.numero} tema={s.tema} inicio={s.inicio} abierto={dentroVentana} />
+      <CheckinClient modo="sesion" codigo={s.codigo} grupo={grupo} numero={s.numero} tema={s.tema} inicio={s.inicio} abierto={dentroVentana} autenticado={{ nombre: nombreCompleto(ficha) }} />
     </div>
   );
 }

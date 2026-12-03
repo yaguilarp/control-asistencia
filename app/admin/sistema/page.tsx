@@ -1,5 +1,6 @@
 import { listarParametros, listarAuditoria } from "@/lib/datos";
 import FormularioParametros from "./FormularioParametros";
+import FormularioImportar from "./FormularioImportar";
 
 export const dynamic = "force-dynamic";
 
@@ -16,14 +17,25 @@ export default async function PaginaSistema() {
         </div>
         <div className="card">
           <h2>Operaciones</h2>
-          <p className="muted">Funciones de administración disponibles por línea de comandos:</p>
+          <p className="muted">Funciones de administración disponibles:</p>
           <ul style={{ paddingLeft: 18, lineHeight: 1.7 }}>
             <li><code>npm run dev</code> — iniciar en desarrollo</li>
             <li><code>npm run build && npm start</code> — producción</li>
-            <li>Importación masiva de grupos/estudiantes desde JSON</li>
+            <li>Importación de la lista oficial de estudiantes desde Excel (más abajo)</li>
             <li>Copias de seguridad: Supabase → Database → Backups</li>
           </ul>
         </div>
+      </div>
+
+      <div className="card" style={{ marginTop: 16 }}>
+        <h2>📥 Importar lista oficial de estudiantes (Excel)</h2>
+        <p className="muted">
+          Sube el archivo <b>.xlsx</b> con las hojas por grupo (columnas: <i>CI · Apellidos y Nombres · Grupo ·
+          Carrera · Nro. Celular · email</i>). Los grupos se crean/reutilizan con el nombre del Excel y los
+          estudiantes se emparejan por <b>CI</b>: los existentes se completan con la lista oficial y quedan con
+          datos bloqueados (el estudiante solo podrá actualizar celular y correo desde su portal).
+        </p>
+        <FormularioImportar />
       </div>
 
       <div className="card" style={{ marginTop: 16 }}>

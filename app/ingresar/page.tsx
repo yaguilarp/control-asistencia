@@ -8,7 +8,8 @@ export default function PaginaIngresar() {
         <p className="muted">Acceso del administrador</p>
         <FormularioLogin />
         <p className="muted" style={{ marginTop: 12 }}>
-          ¿Estudiante nuevo? <a href="/acceso">Registra tus datos aquí</a>
+          ¿Eres estudiante? <a href="/estudiante/ingresar">Ingresa con Google o correo aquí</a><br />
+          ¿Estudiante nuevo sin cuenta? <a href="/acceso">Registra tus datos aquí</a>
         </p>
       </div>
     </div>

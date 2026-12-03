@@ -119,3 +119,16 @@ create policy "registro_asistencia" on asistencia for insert to anon with check 
 -- NOTA de seguridad: estas políticas son deliberadamente permisivas para
 -- simplificar el uso del aula. En producción institucional se recomienda
 -- restringir SELECT de estudiante (datos personales) a usuarios autenticados.
+
+-- ════════════════════════════════════════════════════════════════
+-- MÓDULO ESTUDIANTE (cuentas con Supabase Auth) + LISTA OFICIAL
+-- (ver también actualizacion-modulo-estudiante.sql)
+-- ════════════════════════════════════════════════════════════════
+alter table estudiante add column if not exists user_id  uuid references auth.users(id);
+alter table estudiante add column if not exists origen   text not null default 'Autoregistro';  -- 'Excel' | 'Autoregistro'
+alter table estudiante add column if not exists carrera  text;
+
+-- Una cuenta de acceso puede estar vinculada a una sola ficha
+create unique index if not exists estudiante_user_id_idx on estudiante(user_id);
+-- Acelera las consultas por grupo
+create index if not exists estudiante_grupo_id_idx on estudiante(grupo_id);

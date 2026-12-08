@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { autenticacionSistema, estudianteAutenticado, estudianteSesionActual, panelDe, registrarIngresoComoAsistencia, usuarioActual, type Estudiante } from "@/lib/datos";
+import { estudianteSesionActual, panelDe, registrarIngresoComoAsistencia } from "@/lib/datos";
 import BotonMarcarAuth from "./BotonMarcarAuth";
 import FormularioPerfil from "./FormularioPerfil";
 
@@ -10,17 +10,8 @@ const fmtFecha = (iso: string) => new Date(iso).toLocaleDateString("es", { day: 
 const fmtHora = (iso: string) => new Date(iso).toLocaleTimeString("es", { hour: "2-digit", minute: "2-digit" });
 
 export default async function PortalEstudiante() {
-  const modoAuth = await autenticacionSistema();
-  let ficha: Estudiante | null;
-  if (modoAuth) {
-    const user = await usuarioActual();
-    if (!user) redirect("/estudiante/ingresar");
-    ficha = await estudianteAutenticado();
-    if (!ficha) redirect("/estudiante/vincular");
-  } else {
-    ficha = await estudianteSesionActual();
-    if (!ficha) redirect("/estudiante/ingresar");
-  }
+  const ficha = await estudianteSesionActual();
+  if (!ficha) redirect("/ingresar");
 
   // Si el ingreso ocurre dentro del horario de una clase programada, la
   // autenticación se registra como asistencia (una sola vez por sesión).
@@ -44,12 +35,10 @@ export default async function PortalEstudiante() {
       <div className="card centro">
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
           <span className="chip info">
-            {modoAuth
-              ? ficha.origen === "Excel" ? "📥 Lista oficial" : "✏️ Autoregistro"
-              : "🔓 Acceso por carnet"}
+            {ficha.origen === "Excel" ? "📥 Lista oficial" : "✏️ Autoregistro"}
           </span>
           <span style={{ display: "flex", gap: 8 }}>
-            {!modoAuth && <a className="btn small" href="/estudiante/ingresar">Cambiar carnet</a>}
+            <a className="btn small" href="/estudiante/salir">Cambiar carnet</a>
             <a className="btn ghost small" href="/estudiante/salir">Salir</a>
           </span>
         </div>
@@ -57,7 +46,6 @@ export default async function PortalEstudiante() {
         <p className="muted" style={{ margin: "2px 0 0" }}>
           al grupo <b>{datos.grupo}</b>
           {ficha.carrera ? <> · carrera <b>{ficha.carrera}</b></> : null}
-          {modoAuth ? <> · {ficha.correo}</> : null}
         </p>
 
         {hoy.registrada ? (

@@ -203,9 +203,8 @@ export async function accionVincularEstudiante(cedula: string): Promise<{ error?
   return {};
 }
 
-/** Ingreso sin autenticación (modo 0): valida el carnet y abre la sesión con una cookie. */
+/** Ingreso del estudiante: valida el carnet y abre la sesión con una cookie. */
 export async function accionIngresarPorCarnet(_prev: unknown, formData: FormData): Promise<{ error?: string }> {
-  if (await datos.autenticacionSistema()) return { error: "El sistema está configurado para requerir autenticación." };
   const r = await datos.validarCarnet(String(formData.get("cedula") || ""));
   if ("error" in r && r.error) return { error: r.error };
   const c = await cookies();

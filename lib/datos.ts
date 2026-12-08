@@ -27,21 +27,10 @@ export async function parametros(): Promise<Record<string, string>> {
 }
 const num = (v: string | undefined, d: number) => { const n = parseFloat(v ?? ""); return isNaN(n) ? d : n; };
 
-/**
- * Modo de autenticación del sistema (parametro `autenticacion_sistema`):
- *  true  = 1 → requiere cuenta (Google OAuth o correo/contraseña)
- *  false = 0 → acceso directo por carnet, sin autenticación (por defecto,
- *              también cuando la variable no está configurada)
- */
-export async function autenticacionSistema(): Promise<boolean> {
-  const p = await parametros();
-  return p.autenticacion_sistema === "1";
-}
-
-/** Cookie que mantiene la sesión por carnet en modo sin autenticación. */
+/** Cookie que mantiene la sesión del estudiante (identificación por carnet). */
 export const COOKIE_CARNET = "ca_carnet";
 
-/** Valida que el carnet exista y esté activo (ingreso sin autenticación). */
+/** Valida que el carnet exista y esté activo (identificación del estudiante). */
 export async function validarCarnet(cedula: string) {
   const ci = cedula.trim();
   if (ci.length < 5) return error("Ingresa tu número de carnet (cédula)");
@@ -50,13 +39,8 @@ export async function validarCarnet(cedula: string) {
   return { ok: true, estudiante: ficha };
 }
 
-/**
- * Estudiante de la sesión actual, según el modo:
- *  modo autenticado (1) → cuenta de Supabase Auth vinculada a la ficha
- *  modo sin auth (0)    → cookie de carnet (ca_carnet)
- */
+/** Estudiante de la sesión actual (cookie de carnet, ca_carnet). */
 export async function estudianteSesionActual(): Promise<Estudiante | null> {
-  if (await autenticacionSistema()) return estudianteAutenticado();
   const c = await cookies();
   const ci = c.get(COOKIE_CARNET)?.value;
   if (!ci) return null;

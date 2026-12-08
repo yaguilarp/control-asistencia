@@ -3,21 +3,16 @@
 import { useActionState, useState } from "react";
 import { iniciarSesion } from "@/lib/acciones";
 import FormularioCarnet from "@/components/FormularioCarnet";
-import FormularioIngresar from "@/components/FormularioIngresar";
 
 type Tab = "estudiante" | "docente";
 
 /**
  * Formulario de autenticación único del sistema:
- *  · Estudiante → ingresa solo su carnet (CI) —o su cuenta, según el modo—
- *    y accede al portal de bienvenida con su avance de asistencia.
+ *  · Estudiante → ingresa solo su carnet (CI) y accede al portal de
+ *    bienvenida con su avance de asistencia.
  *  · Docente / Administrador → usuario y contraseña para el panel.
  */
-export default function FormularioUnico({ modoAutenticado, inicial, next }: {
-  modoAutenticado: boolean;
-  inicial: Tab;
-  next: string;
-}) {
+export default function FormularioUnico({ inicial, next }: { inicial: Tab; next: string }) {
   const [tab, setTab] = useState<Tab>(inicial);
   const [r, accion, pendiente] = useActionState<{ error?: string }, FormData>(iniciarSesion, {});
 
@@ -34,7 +29,7 @@ export default function FormularioUnico({ modoAutenticado, inicial, next }: {
 
       {tab === "estudiante" ? (
         <div style={{ marginTop: 14 }}>
-          {modoAutenticado ? <FormularioIngresar next={next} /> : <FormularioCarnet next={next} />}
+          <FormularioCarnet next={next} />
         </div>
       ) : (
         <form action={accion} style={{ marginTop: 14 }}>

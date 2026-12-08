@@ -1,13 +1,12 @@
 import { redirect } from "next/navigation";
-import { autenticacionSistema, estudianteSesionActual } from "@/lib/datos";
+import { estudianteSesionActual } from "@/lib/datos";
 import FormularioUnico from "./FormularioUnico";
 
 export const dynamic = "force-dynamic";
 
 /**
  * Formulario de autenticación ÚNICO del sistema (estudiante, docente y
- * administrador). La pestaña del estudiante se adapta al modo configurado:
- * carnet (autenticacion_sistema = 0) o cuenta Google/correo (= 1).
+ * administrador). El estudiante ingresa solo con su carnet (CI).
  */
 export default async function PaginaIngresar({
   searchParams,
@@ -16,13 +15,10 @@ export default async function PaginaIngresar({
 }) {
   const { tab, next } = await searchParams;
   const destino = next?.startsWith("/") ? next : "";
-  const modoAutenticado = await autenticacionSistema();
 
-  // Si ya hay sesión activa, entrar directo.
-  if (!modoAutenticado) {
-    const ficha = await estudianteSesionActual();
-    if (ficha) redirect(destino || "/estudiante");
-  }
+  // Si ya hay sesión de estudiante activa, entrar directo.
+  const ficha = await estudianteSesionActual();
+  if (ficha) redirect(destino || "/estudiante");
 
   return (
     <div
@@ -45,7 +41,6 @@ export default async function PaginaIngresar({
           Elegí tu perfil para continuar
         </p>
         <FormularioUnico
-          modoAutenticado={modoAutenticado}
           inicial={tab === "docente" ? "docente" : "estudiante"}
           next={destino}
         />

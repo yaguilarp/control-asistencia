@@ -7,8 +7,7 @@ export default function PaginaAcceso() {
         <div style={{ padding: "14px 28px 4px" }}>
           <h1>🎓 Registro de estudiante — Control de Asistencia</h1>
           <p className="muted" style={{ margin: "2px 0 0" }}>
-            Completa tus datos personales. Luego podrás crear tu cuenta con tu cédula y celular
-            e ingresar con Google o correo electrónico.
+            Completa tus datos personales. Después podrás ingresar al sistema con tu carnet (CI).
           </p>
         </div>
         <div style={{ padding: "10px 28px 16px" }}>

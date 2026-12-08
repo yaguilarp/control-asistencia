@@ -8,9 +8,10 @@ export default function FormularioRegistro() {
   return (
     <>
       <form action={accion} className="rejilla">
-        <div style={{ gridColumn: "1 / -1" }}>
+        {/* Fila 1: CI · Nombre(s) · Apellido paterno */}
+        <div>
           <label>Cédula de identidad <span className="obligatorio">*</span></label>
-          <input name="cedula" placeholder="40212345678" required />
+          <input name="cedula" placeholder="40212345678" required autoFocus inputMode="numeric" />
         </div>
         <div>
           <label>Nombre(s) <span className="obligatorio">*</span></label>
@@ -20,16 +21,17 @@ export default function FormularioRegistro() {
           <label>Apellido paterno</label>
           <input name="apellidoPaterno" />
         </div>
+        {/* Fila 2: Apellido materno · N.º de celular · E-mail */}
         <div>
           <label>Apellido materno <span className="obligatorio">*</span></label>
           <input name="apellidoMaterno" required />
         </div>
         <div>
-          <label>Teléfono</label>
-          <input name="telefono" placeholder="70000000" />
+          <label>N.º de celular</label>
+          <input name="telefono" placeholder="70000000" inputMode="tel" />
         </div>
-        <div style={{ gridColumn: "span 2" }}>
-          <label>Correo electrónico</label>
+        <div>
+          <label>E-mail</label>
           <input name="correo" type="email" placeholder="correo@ejemplo.com" />
         </div>
         <div style={{ gridColumn: "1 / -1", marginTop: 6 }}>

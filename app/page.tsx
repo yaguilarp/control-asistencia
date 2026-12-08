@@ -13,32 +13,32 @@ export default function PaginaInicio() {
 
       <div style={{ display: "flex", gap: 16, flexWrap: "wrap", justifyContent: "center", alignItems: "stretch" }}>
         <a
-          href="/estudiante/ingresar"
+          href="/ingresar"
           className="tarjeta-login"
           style={{ display: "block", textDecoration: "none", color: "inherit", width: 300, border: "2px solid var(--primario)" }}
         >
           <div style={{ fontSize: 42 }}>🎓</div>
           <h2 style={{ fontSize: 17, margin: "4px 0 6px" }}>Soy estudiante</h2>
           <p className="muted" style={{ margin: 0 }}>
-            Ingresá con Google o correo para registrar tu asistencia, ver tu perfil y tu progreso.
+            Ingresá tu carnet (CI) para ver tu portal, el enlace de la clase virtual y tu avance de asistencia.
           </p>
           <button className="btn primary" style={{ width: "100%", marginTop: 14 }} type="button">
-            Acceso del estudiante →
+            Ingresar como estudiante →
           </button>
         </a>
 
         <a
-          href="/ingresar"
+          href="/ingresar?tab=docente"
           className="tarjeta-login"
           style={{ display: "block", textDecoration: "none", color: "inherit", width: 300 }}
         >
           <div style={{ fontSize: 42 }}>🧑‍🏫</div>
           <h2 style={{ fontSize: 17, margin: "4px 0 6px" }}>Soy docente / administrador</h2>
           <p className="muted" style={{ margin: 0 }}>
-            Panel de control: grupos, sesiones, asistencia en vivo, reportes e importación de listas.
+            Usuario y contraseña para el panel: grupos, sesiones, asistencia en vivo, reportes y listas.
           </p>
           <button className="btn" style={{ width: "100%", marginTop: 14 }} type="button">
-            Acceso del administrador →
+            Ingresar como docente →
           </button>
         </a>
       </div>

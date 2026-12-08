@@ -15,9 +15,16 @@ export async function estaAutenticado() {
   return c.get(COOKIE)?.value === (process.env.ADMIN_PASSWORD || "admin123");
 }
 
+/** Usuarios válidos de docente/administrador (ADMIN_USUARIOS, por defecto admin y docente). */
+function usuariosAdmin(): string[] {
+  return (process.env.ADMIN_USUARIOS || "admin,docente").split(",").map(u => u.trim().toLowerCase()).filter(Boolean);
+}
+
 export async function iniciarSesion(_prev: unknown, formData: FormData): Promise<{ error?: string }> {
+  const usuario = String(formData.get("usuario") || "").trim().toLowerCase();
   const password = String(formData.get("password") || "");
-  if (password !== (process.env.ADMIN_PASSWORD || "admin123")) return { error: "Contraseña incorrecta" };
+  if (!usuariosAdmin().includes(usuario)) return { error: "Usuario o contraseña incorrectos" };
+  if (password !== (process.env.ADMIN_PASSWORD || "admin123")) return { error: "Usuario o contraseña incorrectos" };
   const c = await cookies();
   c.set(COOKIE, password, { httpOnly: true, sameSite: "lax", path: "/", maxAge: 60 * 60 * 8 });
   redirect("/admin");
@@ -205,7 +212,8 @@ export async function accionIngresarPorCarnet(_prev: unknown, formData: FormData
   c.set(COOKIE_CARNET, (r as { estudiante: { cedula: string } }).estudiante.cedula, {
     httpOnly: true, sameSite: "lax", path: "/", maxAge: 60 * 60 * 8,
   });
-  redirect("/estudiante");
+  const next = String(formData.get("next") || "");
+  redirect(next.startsWith("/") ? next : "/estudiante");
 }
 
 /** Actualiza el perfil desde el portal (reglas de bloqueo según el origen de la ficha). */

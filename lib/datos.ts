@@ -728,10 +728,13 @@ export async function panelPorToken(token: string) {
 
 export async function construirCalendario(grupoId: number | null, estudianteId: number | null) {
   const pol = await politica();
-  const inicio = new Date(pol.periodoInicio + "T00:00:00");
-  const fin = new Date(pol.periodoFin + "T00:00:00");
-  const examen1 = new Date(pol.examen1 + "T00:00:00");
-  const examen2 = new Date(pol.examen2 + "T00:00:00");
+  const p = await parametros();
+  const zona = p.zona_horaria || "America/La_Paz";
+
+  // Fechas puras (YYYY-MM-DD) sin depender de la zona horaria del servidor:
+  // el "hoy" y las fechas de clase se calculan en la zona del instituto.
+  const claveHoy = new Intl.DateTimeFormat("en-CA", { timeZone: zona }).format(new Date());
+  const claveLocal = (iso: string) => new Intl.DateTimeFormat("en-CA", { timeZone: zona }).format(new Date(iso));
 
   const estados = new Map<string, string>();
   let clasesRealizadas = 0;
@@ -745,25 +748,30 @@ export async function construirCalendario(grupoId: number | null, estudianteId: 
       for (const f of filas ?? []) mias.set(f.sesion_id, f.estado);
     }
     for (const s of sesiones ?? [])
-      estados.set(new Date(s.inicio).toISOString().slice(0, 10), mias.get(s.id) ?? "Ausente");
+      estados.set(claveLocal(s.inicio), mias.get(s.id) ?? "Ausente");
   }
 
-  const hoy = new Date(); hoy.setHours(0, 0, 0, 0);
   const dias: { fecha: string; pasado: boolean; esHoy: boolean; finDe: boolean; fuera: boolean; examen: string | null; estado: string | null }[] = [];
   let previstas = 0, diasClase = 0;
-  for (let d = new Date(inicio); d <= fin; d = new Date(d.getTime() + 86400000)) {
-    const finDe = d.getDay() === 0 || d.getDay() === 6;
-    const fuera = d < inicio || d > fin;
-    if (!finDe && !fuera) { if (d < hoy) previstas++; diasClase++; }
+  const [iy, im, id] = pol.periodoInicio.split("-").map(Number);
+  const [fy, fm, fd] = pol.periodoFin.split("-").map(Number);
+  let cursor = Date.UTC(iy, im - 1, id);
+  const finUTC = Date.UTC(fy, fm - 1, fd);
+  while (cursor <= finUTC) {
+    const d = new Date(cursor);
     const clave = d.toISOString().slice(0, 10);
+    const diaSemana = d.getUTCDay(); // 0 domingo … 6 sábado
+    const finDe = diaSemana === 0 || diaSemana === 6;
+    if (!finDe) { if (clave < claveHoy) previstas++; diasClase++; }
     dias.push({
-      fecha: clave, pasado: d < hoy, esHoy: d.getTime() === hoy.getTime(), finDe, fuera,
-      examen: !fuera && d.getTime() === examen1.getTime() ? "1er examen de evaluación"
-        : !fuera && d.getTime() === examen2.getTime() ? "2da evaluación" : null,
-      estado: fuera || finDe ? null : estados.get(clave) ?? null,
+      fecha: clave, pasado: clave < claveHoy, esHoy: clave === claveHoy, finDe, fuera: false,
+      examen: clave === pol.examen1 ? "1er examen de evaluación"
+        : clave === pol.examen2 ? "2da evaluación" : null,
+      estado: finDe ? null : estados.get(clave) ?? null,
     });
+    cursor += 86400000;
   }
-  return { inicio: inicio.toISOString(), fin: fin.toISOString(), examen1: examen1.toISOString(), examen2: examen2.toISOString(), clasesRealizadas, clasesPrevistas: previstas, totalDiasClase: diasClase, dias };
+  return { inicio: pol.periodoInicio, fin: pol.periodoFin, examen1: pol.examen1, examen2: pol.examen2, clasesRealizadas, clasesPrevistas: previstas, totalDiasClase: diasClase, dias };
 }
 
 /* ══════════════ Sistema ══════════════ */

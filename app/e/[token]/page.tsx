@@ -73,12 +73,14 @@ export default async function PortalEstudiante({ params }: { params: Promise<{ t
         <h2>📅 Calendario del curso</h2>
         <div className="cal-meses">
           {Object.keys(meses).sort().map(k => {
-            const anio = +k.slice(0, 4), mes = +k.slice(5, 7) - 1;
+            const mes = +k.slice(5, 7) - 1;
             const dias = meses[k];
-            const offset = (new Date(anio, mes, 1).getDay() + 6) % 7;
+            // Alinear con el primer día mostrado (el periodo puede iniciar a mitad de mes)
+            const [py, pm, pd] = dias[0].fecha.split("-").map(Number);
+            const offset = (new Date(Date.UTC(py, pm - 1, pd)).getUTCDay() + 6) % 7;
             return (
               <div key={k} className="cal-mes">
-                <h3>{MESES[mes]} {anio}</h3>
+                <h3>{MESES[mes]} {k.slice(0, 4)}</h3>
                 <div className="cal-grid">
                   {["L", "M", "X", "J", "V", "S", "D"].map(l => <span key={l} className="cal-lab">{l}</span>)}
                   {Array.from({ length: offset }, (_, i) => <span key={`v${i}`} />)}

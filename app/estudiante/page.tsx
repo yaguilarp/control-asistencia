@@ -7,6 +7,8 @@ export const dynamic = "force-dynamic";
 const MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
 const fmtFecha = (iso: string) => new Date(iso).toLocaleDateString("es", { day: "2-digit", month: "2-digit", year: "numeric" });
 const fmtHora = (iso: string) => new Date(iso).toLocaleTimeString("es", { hour: "2-digit", minute: "2-digit" });
+/** Formatea una fecha pura YYYY-MM-DD sin pasar por Date (evita desfase UTC). */
+const fmtFechaPura = (f: string) => `${f.slice(8, 10)}/${f.slice(5, 7)}/${f.slice(0, 4)}`;
 
 export default async function PortalEstudiante() {
   const ficha = await estudianteSesionActual();
@@ -89,7 +91,6 @@ export default async function PortalEstudiante() {
           <span className="chip">Clases: <b>{historial.asistencias}/{calendario.clasesRealizadas}</b></span>
           <span className={historial.elegible ? "chip ok" : "chip err"}>Estado: <b>{historial.elegible ? "Habilitado" : "No habilitado"}</b></span>
         </div>
-        <p className="muted" style={{ marginTop: 6 }}>💡 {simulacion.mensaje}</p>
       </div>
 
       <div className="card centro">
@@ -138,9 +139,8 @@ export default async function PortalEstudiante() {
 
         <style>{`.resumen-chips{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-top:10px;font-size:13px}
 .resumen-chips b{margin-left:4px}`}</style>
-        <p className="muted" style={{ marginTop: 10, fontSize: 11.5 }}>
-          Clases de lunes a viernes del {fmtFecha(calendario.inicio)} al {fmtFecha(calendario.fin)} ·
-          {" "}★ 1er examen: {fmtFecha(calendario.examen1)} · 2da evaluación: {fmtFecha(calendario.examen2)}
+        <p style={{ marginTop: 10, fontSize: 12, fontWeight: 600, color: "var(--err)" }}>
+          ★ 1er examen: {fmtFechaPura(calendario.examen1)} · 2da evaluación: {fmtFechaPura(calendario.examen2)}
         </p>
       </div>
 

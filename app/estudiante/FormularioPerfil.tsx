@@ -16,9 +16,12 @@ type Props = {
 };
 
 /**
- * Perfil del estudiante. Ficha de la lista oficial (Excel): solo celular y
- * correo editables. Autoregistro: datos personales editables (nunca CI,
- * carrera ni grupo).
+ * Actualización de datos del estudiante, en rejilla de 3 columnas:
+ *  Fila 1: CI · Nombres (o Apellidos y nombres si viene de la lista oficial) · Apellido paterno
+ *  Fila 2: Apellido materno · Carrera · Grupo
+ *  Fila 3: Celular · E-mail
+ * Ficha de la lista oficial (Excel): solo celular y correo editables.
+ * Autoregistro: datos personales editables (nunca CI, carrera ni grupo).
  */
 export default function FormularioPerfil(p: Props) {
   const [r, accion, pendiente] = useActionState<{ error?: string; mensaje?: string }, FormData>(accionActualizarPerfil, {});
@@ -31,51 +34,57 @@ export default function FormularioPerfil(p: Props) {
           ? "📥 Tu ficha proviene de la lista oficial del curso: solo puedes actualizar tu celular y tu correo."
           : "✏️ Completa tus datos personales. Cuando la lista oficial incorpore tu CI, quedarán bloqueados salvo celular y correo."}
       </p>
-      <form action={accion}>
-        <label>N.º de cédula (CI)
+      <form action={accion} className="rejilla">
+        <div>
+          <label>N.º de cédula (CI)</label>
           <input value={p.cedula} disabled />
-        </label>
-        {!esExcel && (
+        </div>
+        {esExcel ? (
+          <div style={{ gridColumn: "span 2" }}>
+            <label>Apellidos y nombres (lista oficial)</label>
+            <input value={[p.paterno, p.materno, p.nombres].filter(Boolean).join(" ")} disabled />
+          </div>
+        ) : (
           <>
-            <label>Nombres
+            <div>
+              <label>Nombres <span className="obligatorio">*</span></label>
               <input name="nombres" defaultValue={p.nombres} required />
-            </label>
-            <div className="fila-campos">
-              <label>Apellido paterno
-                <input name="apellidoPaterno" defaultValue={p.paterno} />
-              </label>
-              <label>Apellido materno
-                <input name="apellidoMaterno" defaultValue={p.materno ?? ""} />
-              </label>
+            </div>
+            <div>
+              <label>Apellido paterno</label>
+              <input name="apellidoPaterno" defaultValue={p.paterno} />
             </div>
           </>
         )}
-        {esExcel && (
-          <label>Apellidos y nombres (lista oficial)
-            <input value={[p.paterno, p.materno, p.nombres].filter(Boolean).join(" ")} disabled />
-          </label>
+        {!esExcel && (
+          <div>
+            <label>Apellido materno</label>
+            <input name="apellidoMaterno" defaultValue={p.materno ?? ""} />
+          </div>
         )}
-        <div className="fila-campos">
-          <label>Carrera
-            <input value={p.carrera || "—"} disabled />
-          </label>
-          <label>Grupo
-            <input value={p.grupo} disabled />
-          </label>
+        <div>
+          <label>Carrera</label>
+          <input value={p.carrera || "—"} disabled />
         </div>
-        <div className="fila-campos">
-          <label>📱 Celular
-            <input name="telefono" defaultValue={p.telefono ?? ""} inputMode="tel" placeholder="Ej: 73444878" />
-          </label>
-          <label>✉️ Correo
-            <input name="correo" defaultValue={p.correo ?? ""} type="email" placeholder="tucorreo@gmail.com" />
-          </label>
+        <div>
+          <label>Grupo</label>
+          <input value={p.grupo} disabled />
         </div>
-        <button className="btn primary" style={{ marginTop: 12 }} type="submit" disabled={pendiente}>
-          {pendiente ? "Guardando…" : "Guardar cambios"}
-        </button>
-        {r.error && <p className="error-caja" style={{ marginTop: 10 }}>{r.error}</p>}
-        {r.mensaje && <p className="exito-caja" style={{ marginTop: 10 }}>{r.mensaje}</p>}
+        <div>
+          <label>📱 N.º de celular</label>
+          <input name="telefono" defaultValue={p.telefono ?? ""} inputMode="tel" placeholder="Ej: 73444878" />
+        </div>
+        <div>
+          <label>✉️ E-mail</label>
+          <input name="correo" defaultValue={p.correo ?? ""} type="email" placeholder="tucorreo@gmail.com" />
+        </div>
+        <div style={{ gridColumn: "1 / -1", marginTop: 6 }}>
+          <button className="btn primary" type="submit" style={{ width: "auto", padding: "10px 22px" }} disabled={pendiente}>
+            {pendiente ? "Guardando…" : "Guardar cambios"}
+          </button>
+          {r.error && <p className="error-caja" style={{ marginTop: 10 }}>{r.error}</p>}
+          {r.mensaje && <p className="exito-caja" style={{ marginTop: 10 }}>{r.mensaje}</p>}
+        </div>
       </form>
     </>
   );

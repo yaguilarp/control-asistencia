@@ -15,7 +15,7 @@ export default async function PaginaActualizarDatos() {
   };
 
   return (
-    <div className="contenedor" style={{ maxWidth: 640 }}>
+    <div className="contenedor" style={{ maxWidth: 820 }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, marginBottom: 12 }}>
         <a className="btn ghost small" href="/estudiante">← Volver a mi portal</a>
         <a className="btn ghost small" href="/estudiante/salir">Cerrar sesión</a>

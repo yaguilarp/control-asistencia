@@ -140,7 +140,7 @@ export default async function PortalEstudiante() {
         <style>{`.resumen-chips{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-top:10px;font-size:13px}
 .resumen-chips b{margin-left:4px}`}</style>
         <p style={{ marginTop: 10, fontSize: 12, fontWeight: 600, color: "var(--err)" }}>
-          ★ 1er examen: {fmtFechaPura(calendario.examen1)} · 2da evaluación: {fmtFechaPura(calendario.examen2)}
+          ★ 1ra Evaluación: {fmtFechaPura(calendario.examen1)} · 2da evaluación: {fmtFechaPura(calendario.examen2)}
         </p>
       </div>
 

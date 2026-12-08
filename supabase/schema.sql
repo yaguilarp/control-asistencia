@@ -49,7 +49,7 @@ create table if not exists asistencia (
   estudiante_id  bigint not null references estudiante(id),
   fecha_registro timestamptz not null default now(),
   estado         text not null default 'Presente',  -- Presente | Ausente
-  metodo_registro text not null default 'QR',       -- QR | Manual | Cierre
+  metodo_registro text not null default 'QR',       -- QR | Ingreso | Manual | Cierre
   observacion    text,
   unique (sesion_id, estudiante_id)
 );

@@ -385,6 +385,30 @@ export async function sesionesAbiertas() {
 }
 
 /* ══════════════ Registro de asistencia ══════════════ */
+/**
+ * Autoregistro de asistencia al ingresar al aplicativo: si el estudiante
+ * entra durante el horario de una clase programada de su grupo, la
+ * autenticación cuenta como asistencia. Los reingresos no duplican el
+ * registro (control por sesión/estudiante).
+ */
+export async function registrarIngresoComoAsistencia(ficha: Estudiante) {
+  if (!ficha.grupo_id) return null;
+  const { data: s } = await sb.from("sesion_clase").select("*").eq("grupo_id", ficha.grupo_id)
+    .eq("estado", "Abierta").order("inicio", { ascending: false }).limit(1).maybeSingle();
+  if (!s) return null;
+  const ahora = Date.now();
+  if (ahora < new Date(s.inicio).getTime() || (s.cierre_previsto && ahora > new Date(s.cierre_previsto).getTime())) return null;
+  const { data: dup } = await sb.from("asistencia").select("id").eq("sesion_id", s.id).eq("estudiante_id", ficha.id).limit(1).maybeSingle();
+  if (dup) return null;
+  const ahoraISO = new Date().toISOString();
+  await insertar("asistencia", {
+    sesion_id: s.id, estudiante_id: ficha.id, fecha_registro: ahoraISO, estado: "Presente", metodo_registro: "Ingreso",
+  });
+  await auditar("SACAE-auto", "AsistenciaPorIngreso",
+    `${nombreCompleto(ficha)} (${ficha.cedula}) registró asistencia por ingreso a la Clase N.º ${String(s.numero).padStart(2, "0")}`);
+  return s;
+}
+
 async function sesionVigenteDeGrupo(codigoGrupo: string) {
   const { data: grupo } = await sb.from("grupo").select("*").eq("codigo", codigoGrupo.toUpperCase()).maybeSingle();
   if (!grupo) return { err: error("Grupo no encontrado. Verifica el código QR.", 404) };

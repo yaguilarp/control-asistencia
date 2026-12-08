@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { autenticacionSistema, estudianteAutenticado, estudianteSesionActual, panelDe, usuarioActual, type Estudiante } from "@/lib/datos";
+import { autenticacionSistema, estudianteAutenticado, estudianteSesionActual, panelDe, registrarIngresoComoAsistencia, usuarioActual, type Estudiante } from "@/lib/datos";
 import BotonMarcarAuth from "./BotonMarcarAuth";
 import FormularioPerfil from "./FormularioPerfil";
 
@@ -21,6 +21,10 @@ export default async function PortalEstudiante() {
     ficha = await estudianteSesionActual();
     if (!ficha) redirect("/estudiante/ingresar");
   }
+
+  // Si el ingreso ocurre dentro del horario de una clase programada, la
+  // autenticación se registra como asistencia (una sola vez por sesión).
+  await registrarIngresoComoAsistencia(ficha);
 
   const panel = await panelDe(ficha.id);
   const { datos, historial, simulacion, hoy, calendario } = panel as unknown as {
@@ -93,9 +97,11 @@ export default async function PortalEstudiante() {
           <div className="marcador" />
         </div>
         <div className="progreso-leyenda"><span>0%</span><span>Umbral examen: 80%</span><span>100%</span></div>
-        <p style={{ marginTop: 8 }}>
-          <b>{pct}%</b> de asistencia · <span className="muted">{historial.asistencias} de {calendario.clasesRealizadas} clases realizadas</span>
-        </p>
+        <div className="resumen-chips">
+          <span className="chip">Asistencia: <b>{pct}%</b></span>
+          <span className="chip">Clases: <b>{historial.asistencias}/{calendario.clasesRealizadas}</b></span>
+          <span className={historial.elegible ? "chip ok" : "chip err"}>Estado: <b>{historial.elegible ? "Habilitado" : "No habilitado"}</b></span>
+        </div>
         <p className="muted" style={{ marginTop: 6 }}>💡 {simulacion.mensaje}</p>
       </div>
 
@@ -154,6 +160,9 @@ export default async function PortalEstudiante() {
           <span className="cal-dia e-fin">S</span> Fin de semana
           <span className="cal-dia e-hoy"> </span> Hoy
         </div>
+
+        <style>{`.resumen-chips{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-top:10px;font-size:13px}
+.resumen-chips b{margin-left:4px}`}</style>
         <p className="muted" style={{ marginTop: 10, fontSize: 11.5 }}>
           Clases de lunes a viernes del {fmtFecha(calendario.inicio)} al {fmtFecha(calendario.fin)} ·
           {" "}★ 1er examen: {fmtFecha(calendario.examen1)} · 2da evaluación: {fmtFecha(calendario.examen2)}

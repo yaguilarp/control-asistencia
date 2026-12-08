@@ -92,7 +92,19 @@ export default function FormularioVincular() {
       <p className="nota-paso">
         Si tu carnet está en la base de datos, te mostraremos tu ficha para confirmar y completar tu información.
       </p>
-      {error && <p className="error-caja" style={{ marginTop: 10 }}>{error}</p>}
+      {error && (
+        <div style={{ marginTop: 10 }}>
+          <p className="error-caja">{error}</p>
+          {error.includes("no está en la base de datos") && (
+            <p className="sugerencia-registro">
+              📝 ¿Aún no te registraste? Completa el formulario de registro con tus datos y vuelve a intentarlo.
+              <a className="btn primary" href="/acceso" style={{ width: "100%", marginTop: 8, textAlign: "center" }}>
+                Registrar mi información →
+              </a>
+            </p>
+          )}
+        </div>
+      )}
 
       <style>{`
         .campo span{display:block;font-size:12px;font-weight:600;color:var(--muted);margin:4px 0 4px;text-align:left}
@@ -102,6 +114,8 @@ export default function FormularioVincular() {
         .btn-primario:disabled{opacity:.6;cursor:wait}
         .nota-paso{margin:14px 0 0;font-size:12.5px;color:var(--muted);background:var(--primario-suave);
           border-radius:8px;padding:9px 12px}
+        .sugerencia-registro{margin:10px 0 0;font-size:12.5px;color:var(--texto);background:#fffbeb;
+          border:1px solid #f59e0b;border-radius:10px;padding:10px 12px}
       `}</style>
     </>
   );

@@ -1,7 +1,6 @@
 import { redirect } from "next/navigation";
 import { estudianteSesionActual, panelDe, registrarIngresoComoAsistencia } from "@/lib/datos";
 import BotonMarcarAuth from "./BotonMarcarAuth";
-import FormularioPerfil from "./FormularioPerfil";
 
 export const dynamic = "force-dynamic";
 
@@ -38,8 +37,8 @@ export default async function PortalEstudiante() {
             {ficha.origen === "Excel" ? "📥 Lista oficial" : "✏️ Autoregistro"}
           </span>
           <span style={{ display: "flex", gap: 8 }}>
-            <a className="btn small" href="/estudiante/salir">Cambiar carnet</a>
-            <a className="btn ghost small" href="/estudiante/salir">Salir</a>
+            <a className="btn small" href="/estudiante/datos">Actualizar datos</a>
+            <a className="btn ghost small" href="/estudiante/salir">Cerrar sesión</a>
           </span>
         </div>
         <h1 style={{ marginTop: 8 }}>Bienvenido(a) {datos.nombre}</h1>
@@ -91,21 +90,6 @@ export default async function PortalEstudiante() {
           <span className={historial.elegible ? "chip ok" : "chip err"}>Estado: <b>{historial.elegible ? "Habilitado" : "No habilitado"}</b></span>
         </div>
         <p className="muted" style={{ marginTop: 6 }}>💡 {simulacion.mensaje}</p>
-      </div>
-
-      <div className="card">
-        <h2>👤 Mi perfil</h2>
-        <FormularioPerfil
-          origen={ficha.origen}
-          cedula={ficha.cedula}
-          nombres={ficha.nombres}
-          paterno={ficha.apellido_paterno}
-          materno={ficha.apellido_materno}
-          carrera={ficha.carrera}
-          grupo={datos.grupo}
-          telefono={ficha.telefono}
-          correo={ficha.correo}
-        />
       </div>
 
       <div className="card centro">

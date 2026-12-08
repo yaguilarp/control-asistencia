@@ -643,6 +643,77 @@ export async function simulacion(estudianteId: number) {
   return { mensaje: `Necesitas asistir a las próximas ${necesarias} sesión(es) consecutiva(s) para alcanzar ${umbral}% (quedarías en ${proyeccion}%).`, necesarias, pct: c.pct };
 }
 
+/* ══════════════ Matriz de asistencia diaria (reportes) ══════════════ */
+/**
+ * Grilla de avance diario por estudiante para un grupo:
+ * una columna por clase (P presente / F falta / «–» pendiente en la clase
+ * abierta), agrupadas por semana (lunes a viernes) con % semanal y % total.
+ */
+export async function matrizAsistencia(grupoId: number) {
+  const { data: grupo } = await sb.from("grupo").select("id, nombre, codigo").eq("id", grupoId).maybeSingle();
+  if (!grupo) return error("Grupo no encontrado", 404);
+
+  const p = await parametros();
+  const zona = p.zona_horaria || "America/La_Paz";
+  const claveLocal = (iso: string) => new Intl.DateTimeFormat("en-CA", { timeZone: zona }).format(new Date(iso));
+
+  const { data: sesionesRaw } = await sb.from("sesion_clase").select("id, numero, inicio, estado")
+    .eq("grupo_id", grupoId).in("estado", ["Cerrada", "Abierta"]).order("inicio");
+  const { data: estudiantesRaw } = await sb.from("estudiante").select("id, cedula, nombres, apellido_paterno, apellido_materno")
+    .eq("grupo_id", grupoId).eq("activo", true)
+    .order("apellido_paterno").order("nombres");
+  const idsSesion = (sesionesRaw ?? []).map(s => s.id);
+  const { data: filas } = idsSesion.length
+    ? await sb.from("asistencia").select("sesion_id, estudiante_id, estado").in("sesion_id", idsSesion)
+    : { data: [] };
+
+  const estadoPor = new Map<string, string>();
+  for (const f of filas ?? []) estadoPor.set(`${f.sesion_id}:${f.estudiante_id}`, f.estado);
+
+  const DIAS = ["D", "L", "M", "X", "J", "V", "S"];
+  const sesiones = (sesionesRaw ?? []).map(s => {
+    const clave = claveLocal(s.inicio);
+    const [y, m, d] = clave.split("-").map(Number);
+    const dow = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
+    const lunes = new Date(Date.UTC(y, m - 1, d - ((dow + 6) % 7)));
+    return {
+      id: s.id, numero: s.numero,
+      etiqueta: `${DIAS[dow]} ${clave.slice(8, 10)}/${clave.slice(5, 7)}`,
+      abierta: s.estado === "Abierta",
+      semana: lunes.toISOString().slice(0, 10),
+    };
+  });
+  const semanasClave = [...new Set(sesiones.map(s => s.semana))].sort();
+  const numeroSemana = new Map(semanasClave.map((k, i) => [k, i + 1]));
+
+  const estudiantes = (estudiantesRaw ?? []).map(e => {
+    const celdas = sesiones.map(s => {
+      const est = estadoPor.get(`${s.id}:${e.id}`);
+      if (est === undefined && s.abierta) return "–"; // clase abierta sin registro aún
+      return est && est !== "Ausente" ? "P" : "F";
+    });
+    const pctSemana = semanasClave.map(k => {
+      const idx = sesiones.map((s, i) => ({ s, i })).filter(x => x.s.semana === k).map(x => x.i);
+      const p = idx.filter(i => celdas[i] === "P").length;
+      return idx.length ? Math.round((p * 100) / idx.length) : null;
+    });
+    const presentes = celdas.filter(c => c === "P").length;
+    return {
+      id: e.id, cedula: e.cedula,
+      nombre: [e.apellido_paterno, e.apellido_materno, e.nombres].filter(Boolean).join(" "),
+      celdas, pctSemana,
+      pctTotal: sesiones.length ? Math.round((presentes * 100) / sesiones.length) : 0,
+    };
+  });
+
+  return {
+    grupo,
+    sesiones: sesiones.map(s => ({ ...s, semanaN: numeroSemana.get(s.semana) ?? 0 })),
+    semanas: semanasClave.map((_, i) => i + 1),
+    estudiantes,
+  };
+}
+
 /* ══════════════ Tablero y paneles ══════════════ */
 export async function tablero() {
   const pol = await politica();

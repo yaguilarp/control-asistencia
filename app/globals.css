@@ -145,3 +145,13 @@ table.tabla { width: 100%; border-collapse: collapse; font-size: 13.5px; }
 @media (max-width: 1000px) { .main-admin { margin-left: 0; } .sidebar-admin { position: static; width: 100%; } .app-admin { flex-direction: column; } }
 
 .acciones-tabla { display: flex; gap: 6px; flex-wrap: wrap; }
+
+/* ── Matriz de asistencia diaria (reportes) ── */
+table.matriz { border-collapse: collapse; font-size: 12px; white-space: nowrap; }
+.matriz th, .matriz td { border: 1px solid var(--borde); text-align: center; padding: 5px 7px; }
+.matriz thead th { background: var(--primario); color: #fff; position: sticky; top: 0; }
+.matriz td.nombre { text-align: left; white-space: normal; min-width: 190px; }
+.matriz .celda-f { background: var(--err); color: #fff; font-weight: 700; }
+.matriz .celda-p { color: var(--ok); font-weight: 700; }
+.matriz .celda-x { color: var(--muted); }
+.matriz .celda-sem, .matriz .celda-total { font-weight: 700; background: var(--primario-suave); }

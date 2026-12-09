@@ -787,7 +787,7 @@ export async function reporteGrupo(grupoId: number) {
   const porEstudiante = (estudiantes ?? []).map(e => {
     const asist = (filas ?? []).filter(f => f.estudiante_id === e.id && COMPUTABLES.includes(f.estado)).length;
     const pct = sesiones?.length ? Math.round((asist * 100 / sesiones.length) * 100) / 100 : 0;
-    return { id: e.id, nombre: nombreCompleto(e), cedula: e.cedula, asistencias: asist, inasistencias: (sesiones?.length ?? 0) - asist, totalSesiones: sesiones?.length ?? 0, porcentaje: pct, elegible: (sesiones?.length ?? 0) > 0 && pct >= pol.umbral };
+    return { id: e.id, nombre: nombreCompleto(e), cedula: e.cedula, telefono: e.telefono ?? null, correo: e.correo ?? null, asistencias: asist, inasistencias: (sesiones?.length ?? 0) - asist, totalSesiones: sesiones?.length ?? 0, porcentaje: pct, elegible: (sesiones?.length ?? 0) > 0 && pct >= pol.umbral };
   });
   const conDatos = porEstudiante.filter(x => x.totalSesiones > 0);
   return {

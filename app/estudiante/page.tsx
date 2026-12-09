@@ -57,15 +57,13 @@ export default async function PortalEstudiante() {
 
         {hoy.registrada ? (
           hoy.sesionAbierta ? (
-            <div className="hoy ok">
-              ✔️ Asistencia registrada correctamente a Hora: {hoy.horaRegistro ? horaLocal(hoy.horaRegistro, zona) : "—"} <span className="chip ok">{hoy.estado === "Tardanza" ? "Tardanza" : "Presente"}</span>
-              <BotonRefrescar />
-            </div>
+            <p className="muted" style={{ margin: "10px 0 0", fontSize: 13.5 }}>
+              ✔️ Asistencia registrada correctamente a Hora: {hoy.horaRegistro ? horaLocal(hoy.horaRegistro, zona) : "—"}
+            </p>
           ) : (
-            <div className="hoy ok">
-              ✔️ Asistencia registrada de hoy a Hrs.: {hoy.horaRegistro ? horaLocal(hoy.horaRegistro, zona) : "—"} <span className="chip ok">{hoy.estado === "Tardanza" ? "Tardanza" : "Presente"}</span>
-              <BotonRefrescar />
-            </div>
+            <p className="muted" style={{ margin: "10px 0 0", fontSize: 13.5 }}>
+              ✔️ Asistencia registrada de hoy a Hrs.: {hoy.horaRegistro ? horaLocal(hoy.horaRegistro, zona) : "—"}
+            </p>
           )
         ) : hoy.sesionAbierta ? (
           <div className="hoy activa">

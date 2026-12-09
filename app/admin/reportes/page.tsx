@@ -148,20 +148,33 @@ export default async function PaginaReportes({
         <div className="card">
           <h2>📄 Resumen de asistencia — {mGrupo.nombre}</h2>
           {r.estudiantes.length === 0 ? <p className="vacio">Sin estudiantes activos.</p> : (
-            <table className="tabla">
-              <thead><tr><th>Estudiante</th><th>% Asistencia</th><th>Examen final</th></tr></thead>
+            <table className="tabla lista-resumen">
+              <thead>
+                <tr><th>N°</th><th>CI</th><th style={{ textAlign: "left" }}>Apellidos y Nombres</th><th>Nro. Celular</th><th>Email</th><th>% Asistencia Total</th><th>Examen Final</th></tr>
+              </thead>
               <tbody>
-                {r.estudiantes.map(e => (
+                {r.estudiantes.map((e, i) => (
                   <tr key={e.id}>
-                    <td><Link href={`/admin/reportes?vista=resumen&grupoId=${grupoId}&estudianteId=${e.id}`}><b>{e.nombre}</b></Link>
-                      <div className="muted">{e.cedula} · {e.asistencias}/{e.totalSesiones} · {e.inasistencias} falta(s)</div></td>
-                    <td><div className="pct"><div className="bar"><div className={`fill ${e.porcentaje >= 80 ? "ok" : "warn"}`} style={{ width: `${Math.min(e.porcentaje, 100)}%` }} /></div><span>{e.porcentaje}%</span></div></td>
+                    <td className="muted">{i + 1}</td>
+                    <td>{e.cedula}</td>
+                    <td style={{ textAlign: "left" }}>
+                      <Link className="link-nombre-resumen" href={`/admin/reportes?vista=resumen&grupoId=${grupoId}&estudianteId=${e.id}`}>{e.nombre}</Link>
+                    </td>
+                    <td>{e.telefono || "—"}</td>
+                    <td style={{ fontSize: 12.5 }}>{e.correo || "—"}</td>
+                    <td>{e.porcentaje}%</td>
                     <td>{e.totalSesiones === 0 ? <span className="chip">Sin sesiones</span> : e.elegible ? <span className="chip ok">✓ Habilitado</span> : <span className="chip err">✗ No habilitado</span>}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           )}
+          <style>{`
+            .lista-resumen tbody tr:nth-child(even){background:#f8fafc}
+            .lista-resumen tbody td{padding:6px 8px}
+            .lista-resumen a.link-nombre-resumen{color:inherit;text-decoration:none}
+            .lista-resumen a.link-nombre-resumen:hover{text-decoration:underline}
+          `}</style>
         </div>
       )}
 

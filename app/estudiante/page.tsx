@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
-import { estudianteSesionActual, panelDe, registrarIngresoComoAsistencia } from "@/lib/datos";
+import { estudianteSesionActual, panelDe, politica, registrarIngresoComoAsistencia } from "@/lib/datos";
 import BotonMarcarAuth from "./BotonMarcarAuth";
+import BotonRefrescar from "./BotonRefrescar";
 
 export const dynamic = "force-dynamic";
 
@@ -19,11 +20,13 @@ export default async function PortalEstudiante() {
   await registrarIngresoComoAsistencia(ficha);
 
   const panel = await panelDe(ficha.id);
-  const { datos, historial, simulacion, hoy, calendario } = panel as unknown as {
+  const { anticipacion } = await politica();
+  const { datos, historial, simulacion, hoy, calendario, proxima } = panel as unknown as {
     datos: { nombre: string; cedula: string; grupo: string; grupoId: number | null; token: string };
     historial: { asistencias: number; inasistencias: number; totalSesiones: number; porcentaje: number; elegible: boolean; sesiones: { id: number; fecha: string; tema: string | null; estado: string; porcentajeAcumulado: number }[] };
     simulacion: { mensaje: string };
     hoy: { registrada: boolean; estado: string | null; horaRegistro: string | null; sesionAbierta: boolean; cerrada: boolean; codigo: string | null; tema: string | null; inicio: string | null; fin: string | null; enlaceVirtual: string | null };
+    proxima: { numero: number; tema: string | null; inicio: string; enlaceVirtual: string | null } | null;
     calendario: { inicio: string; fin: string; examen1: string; examen2: string; clasesRealizadas: number; dias: { fecha: string; pasado: boolean; esHoy: boolean; finDe: boolean; fuera: boolean; examen: string | null; estado: string | null }[] };
   };
 
@@ -50,11 +53,19 @@ export default async function PortalEstudiante() {
         </p>
 
         {hoy.registrada ? (
-          <div className="hoy ok">✔️ Tu asistencia a la clase de hoy ya se registró <span className="chip ok">{hoy.estado === "Tardanza" ? "Tardanza" : "Presente"}</span></div>
+          <div className="hoy ok">
+            {hoy.cerrada ? (
+              <>✔️ Tu asistencia a la clase de hoy ya se registró <span className="chip ok">{hoy.estado === "Tardanza" ? "Tardanza" : "Presente"}</span></>
+            ) : (
+              <>✔️ Estás presente en la clase programada de hoy{hoy.inicio ? <> · comienza a las {fmtHora(hoy.inicio)}</> : null} <span className="chip ok">{hoy.estado === "Tardanza" ? "Tardanza" : "Presente"}</span></>
+            )}
+            <BotonRefrescar />
+          </div>
         ) : hoy.sesionAbierta ? (
           <div className="hoy activa">
             📱 La clase está abierta — el registro está disponible
             <BotonMarcarAuth codigo={hoy.codigo ?? ""} />
+            <BotonRefrescar />
           </div>
         ) : hoy.cerrada ? (
           <div className="hoy cerrada">⛔ El tiempo programado para la clase de hoy ya finalizó</div>
@@ -64,7 +75,7 @@ export default async function PortalEstudiante() {
           <div className="hoy neutra">Hoy no hay clase programada</div>
         )}
 
-        {hoy.sesionAbierta && hoy.enlaceVirtual && !hoy.registrada && (
+        {hoy.enlaceVirtual && !hoy.cerrada && hoy.sesionAbierta && !hoy.registrada && (
           <a
             className="btn primary"
             href={hoy.enlaceVirtual}
@@ -75,7 +86,7 @@ export default async function PortalEstudiante() {
             🎥 Unirse a la clase virtual
           </a>
         )}
-        {hoy.sesionAbierta && hoy.enlaceVirtual && hoy.registrada && (
+        {hoy.enlaceVirtual && !hoy.cerrada && !(hoy.sesionAbierta && !hoy.registrada) && (
           <a className="muted" href={hoy.enlaceVirtual} target="_blank" rel="noreferrer" style={{ display: "inline-block", marginTop: 8, fontSize: 12.5 }}>
             🎥 Enlace de la clase virtual
           </a>
@@ -97,6 +108,22 @@ export default async function PortalEstudiante() {
           <span className="chip">Clases: <b>{historial.asistencias}/{calendario.clasesRealizadas}</b></span>
         </div>
       </div>
+
+      {proxima && (
+        <div className="card centro" style={{ border: "2px solid var(--primario)" }}>
+          <p style={{ margin: 0, fontWeight: 700 }}>📅 Próxima clase programada</p>
+          <p style={{ margin: "6px 0 0" }}>
+            Clase N.º {String(proxima.numero).padStart(2, "0")}{proxima.tema ? ` · ${proxima.tema}` : ""} —{" "}
+            {new Date(proxima.inicio).toLocaleString("es", { weekday: "long", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}
+          </p>
+          {proxima.enlaceVirtual && (
+            <p style={{ margin: "6px 0 0" }}>
+              <a href={proxima.enlaceVirtual} target="_blank" rel="noreferrer">🎥 Enlace de la clase virtual</a>
+            </p>
+          )}
+          <p className="muted" style={{ margin: "6px 0 0" }}>El registro se habilita automáticamente {anticipacion} minutos antes de la hora programada.</p>
+        </div>
+      )}
 
       <div className="card centro">
         <h2>📅 Calendario del curso</h2>

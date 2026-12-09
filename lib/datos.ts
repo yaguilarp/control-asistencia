@@ -816,15 +816,24 @@ export async function panelDe(estudianteId: number) {
   const calendario = await construirCalendario(e.grupo_id, estudianteId);
 
   let hoy: Record<string, unknown> = { registrada: false, estado: null, sesionAbierta: false, cerrada: false, codigo: null, inicio: null, fin: null, enlaceVirtual: null };
+  let proxima: Record<string, unknown> | null = null;
   if (e.grupo_id) {
-    const d = new Date(); d.setHours(0, 0, 0, 0);
-    const manana = new Date(d.getTime() + 86400000);
+    const p = await parametros();
+    const zona = p.zona_horaria || "America/La_Paz";
+    const anticipacion = num(p.MinAnticipacion, 20);
+    // El día «hoy» se calcula en la zona del instituto, no en la del servidor:
+    // en un despliegue UTC (Vercel), una clase programada de noche en Bolivia
+    // caería en el día UTC siguiente y el portal la daría por inexistente.
+    const claveHoy = new Intl.DateTimeFormat("en-CA", { timeZone: zona }).format(new Date());
+    const [ay, am, ad] = claveHoy.split("-").map(Number);
+    const claveManana = new Date(Date.UTC(ay, am - 1, ad + 1)).toISOString().slice(0, 10);
+    const desde = utcDesdeHoraLocal(`${claveHoy}T00:00`, zona);
+    const hasta = utcDesdeHoraLocal(`${claveManana}T00:00`, zona);
     const { data: sh } = await sb.from("sesion_clase").select("*").eq("grupo_id", e.grupo_id)
-      .neq("estado", "Cancelada").gte("inicio", d.toISOString()).lt("inicio", manana.toISOString())
+      .neq("estado", "Cancelada").gte("inicio", desde.toISOString()).lt("inicio", hasta.toISOString())
       .order("inicio", { ascending: false }).maybeSingle();
     if (sh) {
       const { data: reg } = await sb.from("asistencia").select("estado, fecha_registro").eq("sesion_id", sh.id).eq("estudiante_id", estudianteId).maybeSingle();
-      const anticipacion = (await politica()).anticipacion;
       const enVentana = (sh.estado === "Abierta" || sh.estado === "Programada")
         && Date.now() >= new Date(sh.inicio).getTime() - anticipacion * 60000
         && (!sh.cierre_previsto || Date.now() <= new Date(sh.cierre_previsto).getTime());
@@ -835,11 +844,17 @@ export async function panelDe(estudianteId: number) {
         enlaceVirtual: sh.enlace_virtual ?? null,
       };
     }
+    // Sin clase hoy: informar la próxima sesión programada (con su enlace virtual).
+    if (!sh) {
+      const { data: sp } = await sb.from("sesion_clase").select("numero, tema, inicio, enlace_virtual").eq("grupo_id", e.grupo_id)
+        .eq("estado", "Programada").gt("inicio", new Date().toISOString()).order("inicio").limit(1).maybeSingle();
+      if (sp) proxima = { numero: sp.numero, tema: sp.tema, inicio: sp.inicio, enlaceVirtual: sp.enlace_virtual ?? null };
+    }
   }
   return {
     datos: { id: e.id, nombre: nombreCompleto(e), cedula: e.cedula, correo: e.correo, telefono: e.telefono,
       grupo: (e.grupo as unknown as { nombre: string })?.nombre ?? "Sin asignar", grupoId: e.grupo_id, token: e.token },
-    historial, simulacion: sim, sesionAbierta: null, hoy, calendario,
+    historial, simulacion: sim, sesionAbierta: null, hoy, proxima, calendario,
   };
 }
 
@@ -864,7 +879,10 @@ export async function construirCalendario(grupoId: number | null, estudianteId: 
   if (grupoId) {
     const { data: sesiones } = await sb.from("sesion_clase").select("id, inicio").eq("grupo_id", grupoId).eq("estado", "Cerrada");
     clasesRealizadas = sesiones?.length ?? 0;
-    const ids = (sesiones ?? []).map(s => s.id);
+    // Sesiones aún sin cerrar: un registro temprano se refleja en el calendario
+    // sin esperar el cierre del docente (sin «Ausente» por defecto).
+    const { data: enCurso } = await sb.from("sesion_clase").select("id, inicio").eq("grupo_id", grupoId).in("estado", ["Programada", "Abierta"]);
+    const ids = [...(sesiones ?? []), ...(enCurso ?? [])].map(s => s.id);
     const mias = new Map<number, string>();
     if (estudianteId && ids.length) {
       const { data: filas } = await sb.from("asistencia").select("sesion_id, estado").eq("estudiante_id", estudianteId).in("sesion_id", ids);
@@ -872,6 +890,11 @@ export async function construirCalendario(grupoId: number | null, estudianteId: 
     }
     for (const s of sesiones ?? [])
       estados.set(claveLocal(s.inicio), mias.get(s.id) ?? "Ausente");
+    for (const s of enCurso ?? []) {
+      const est = mias.get(s.id);
+      const clave = claveLocal(s.inicio);
+      if (est && est !== "Ausente" && !estados.has(clave)) estados.set(clave, "Presente");
+    }
   }
 
   const dias: { fecha: string; pasado: boolean; esHoy: boolean; finDe: boolean; fuera: boolean; examen: string | null; estado: string | null }[] = [];

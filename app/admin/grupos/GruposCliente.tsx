@@ -165,7 +165,7 @@ export default function GruposCliente({
                           <td>{e.cedula}</td>
                           <td>{e.carrera || "—"}</td>
                           <td>{e.origen === "Excel" ? <span className="chip info">Lista oficial</span> : <span className="chip">Autoregistro</span>}</td>
-                          <td><div className="pct"><div className="bar"><div className={`fill ${e.porcentaje >= 80 ? "ok" : "warn"}`} style={{ width: Math.min(e.porcentaje, 100) }} /></div><span>{e.porcentaje}%</span></div>
+                          <td><div className="pct"><div className="bar"><div className={`fill ${e.porcentaje >= 80 ? "ok" : "warn"}`} style={{ width: `${Math.min(e.porcentaje, 100)}%` }} /></div><span>{e.porcentaje}%</span></div>
                             <div className="muted">{e.asistencias} de {e.totalSesiones} sesiones</div></td>
                           <td>{e.totalSesiones === 0 ? <span className="chip">Sin sesiones</span> : e.elegible ? <span className="chip ok">✓ Habilitado</span> : <span className="chip err">✗ No habilitado</span>}</td>
                           <td className="acciones-tabla">

@@ -124,7 +124,7 @@ export default async function PaginaReportes({
                   <tr key={e.id}>
                     <td><Link href={`/admin/reportes?grupoId=${grupoId}&estudianteId=${e.id}`}><b>{e.nombre}</b></Link>
                       <div className="muted">{e.cedula} · {e.asistencias}/{e.totalSesiones} · {e.inasistencias} falta(s)</div></td>
-                    <td><div className="pct"><div className="bar"><div className={`fill ${e.porcentaje >= 80 ? "ok" : "warn"}`} style={{ width: Math.min(e.porcentaje, 100) }} /></div><span>{e.porcentaje}%</span></div></td>
+                    <td><div className="pct"><div className="bar"><div className={`fill ${e.porcentaje >= 80 ? "ok" : "warn"}`} style={{ width: `${Math.min(e.porcentaje, 100)}%` }} /></div><span>{e.porcentaje}%</span></div></td>
                     <td>{e.totalSesiones === 0 ? <span className="chip">Sin sesiones</span> : e.elegible ? <span className="chip ok">✓ Habilitado</span> : <span className="chip err">✗ No habilitado</span>}</td>
                   </tr>
                 ))}

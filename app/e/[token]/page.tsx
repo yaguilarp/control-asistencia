@@ -59,7 +59,7 @@ export default async function PortalEstudiante({ params }: { params: Promise<{ t
         )}
 
         <div className="progreso" style={{ marginTop: 20 }}>
-          <div className={`fill ${historial.elegible ? "ok" : ""}`} style={{ width: Math.min(pct, 100) }} />
+          <div className={`fill ${historial.elegible ? "ok" : ""}`} style={{ width: `${Math.min(pct, 100)}%` }} />
           <div className="marcador" />
         </div>
         <div className="progreso-leyenda"><span>0%</span><span>Umbral examen: 80%</span><span>100%</span></div>

@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { estudianteSesionActual } from "@/lib/datos";
+import { versionApp } from "@/lib/version";
 import FormularioUnico from "../components/FormularioUnico";
 
 export const dynamic = "force-dynamic";
@@ -48,6 +49,10 @@ export default async function PaginaInicio({
           ¿Estudiante nuevo y no figurás en la base? <a href="/acceso">Registrate acá</a>
         </p>
       </div>
+
+      <p className="muted" style={{ margin: 0, fontSize: 11, letterSpacing: 0.3 }}>
+        {versionApp()}
+      </p>
     </div>
   );
 }

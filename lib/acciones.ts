@@ -138,6 +138,22 @@ export async function accionProgramarSesion(formData: FormData) {
   revalidatePath("/admin/en-vivo");
   return r;
 }
+export async function accionProgramarSesionLote(formData: FormData) {
+  await requiereAdmin();
+  const r = await datos.crearSesionesLote({
+    grupoIds: formData.getAll("grupoIds").map(v => Number(v)),
+    diasSemana: formData.getAll("dias").map(v => Number(v)),
+    hora: String(formData.get("hora") || ""),
+    duracionMin: Number(formData.get("duracion") || 90),
+    tema: String(formData.get("tema") || ""),
+    enlaceVirtual: String(formData.get("enlaceVirtual") || "") || undefined,
+    fechaDesde: String(formData.get("fechaDesde") || ""),
+    fechaHasta: String(formData.get("fechaHasta") || ""),
+  });
+  revalidatePath("/admin/grupos");
+  revalidatePath("/admin/en-vivo");
+  return r;
+}
 export async function accionRegistrarAsistencia(_prev: unknown, formData: FormData) {
   const r = await datos.marcarAsistencia({
     codigoGrupo: String(formData.get("codigoGrupo") || "") || undefined,

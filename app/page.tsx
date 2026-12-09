@@ -38,15 +38,12 @@ export default async function PaginaInicio({
 
       <div className="tarjeta-login" style={{ maxWidth: 420, boxShadow: "0 14px 40px rgba(37, 99, 235, .10)" }}>
         <h2 style={{ fontSize: 17 }}>Ingresar al sistema</h2>
-        <p className="muted" style={{ margin: "4px 0 12px", fontSize: 13 }}>
-          Elegí tu perfil para continuar
-        </p>
         <FormularioUnico
           inicial={tab === "docente" ? "docente" : "estudiante"}
           next={destino}
         />
         <p className="muted" style={{ marginTop: 14, fontSize: 12.5 }}>
-          ¿Estudiante nuevo y no figurás en la base? <a href="/acceso">Registrate acá</a>
+          ¿Eres estudiante nuevo? <a href="/acceso">Registra tus datos aquí</a>
         </p>
       </div>
 

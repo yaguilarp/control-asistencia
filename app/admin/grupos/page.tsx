@@ -1,5 +1,5 @@
 import { listarGrupos } from "@/lib/datos";
-import { listarEstudiantes, listarSesiones, estudiantesSinGrupo, parametros } from "@/lib/datos";
+import { listarSesiones, estudiantesSinGrupo, parametros } from "@/lib/datos";
 import GruposCliente from "./GruposCliente";
 
 export const dynamic = "force-dynamic";
@@ -11,10 +11,6 @@ export default async function PaginaGrupos() {
   // llega completa con el HTML y no sufre el cold start del server action.
   const sesionesIniciales = grupos.length ? await listarSesiones(grupos[0].id) : [];
 
-  async function cargarEstudiantes(grupoId: number) {
-    "use server";
-    return listarEstudiantes(grupoId);
-  }
   async function cargarSesiones(grupoId: number) {
     "use server";
     return listarSesiones(grupoId);
@@ -29,7 +25,6 @@ export default async function PaginaGrupos() {
       <h1>Grupos</h1>
       <GruposCliente
         grupos={grupos}
-        cargarEstudiantes={cargarEstudiantes}
         cargarSesiones={cargarSesiones}
         cargarSinGrupo={cargarSinGrupo}
         sesionesIniciales={sesionesIniciales}

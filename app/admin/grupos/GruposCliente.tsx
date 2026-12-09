@@ -7,21 +7,19 @@ import { jsPDF } from "jspdf";
 import type { Grupo } from "@/lib/datos";
 import {
   accionAbrirSesion, accionAsignarGrupo, accionCancelarSesion, accionCerrarGrupo,
-  accionCrearEstudiante, accionCrearGrupo, accionEditarEstudiante, accionEditarGrupo,
-  accionEliminarGrupo, accionProgramarSesion,
+  accionCrearGrupo, accionEditarGrupo,
+  accionEliminarGrupo, accionProgramarSesion, accionProgramarSesionLote,
 } from "@/lib/acciones";
 import { fechaHoraLocal, ZONA_INSTITUTO } from "@/lib/tiempo";
 
 type GrupoConConteo = Grupo & { estudiantes: number; sesiones: number; sesionesCerradas: number; sesionAbiertaId: number | null };
-type EstudianteFila = { id: number; nombre: string; nombres: string; cedula: string; porcentaje: number; totalSesiones: number; asistencias: number; elegible: boolean; correo: string | null; telefono: string | null; carrera: string | null; origen: string; apellido_paterno: string; apellido_materno: string | null; grupo_id: number | null };
 type SesionFila = { id: number; numero: number; codigo: string; tema: string | null; inicio: string; estado: string; presentes: number; enlace_virtual: string | null };
 type SinGrupo = { id: number; nombre: string; cedula: string };
 
 export default function GruposCliente({
-  grupos, cargarEstudiantes, cargarSesiones, cargarSinGrupo, sesionesIniciales, zona = ZONA_INSTITUTO,
+  grupos, cargarSesiones, cargarSinGrupo, sesionesIniciales, zona = ZONA_INSTITUTO,
 }: {
   grupos: GrupoConConteo[];
-  cargarEstudiantes: (grupoId: number) => Promise<EstudianteFila[]>;
   cargarSesiones: (grupoId: number) => Promise<SesionFila[]>;
   cargarSinGrupo: () => Promise<SinGrupo[]>;
   sesionesIniciales: SesionFila[];
@@ -29,26 +27,23 @@ export default function GruposCliente({
 }) {
   const fmt = (iso: string) => fechaHoraLocal(iso, zona);
   const [seleccion, setSeleccion] = useState<number | null>(grupos[0]?.id ?? null);
-  const [estudiantes, setEstudiantes] = useState<EstudianteFila[]>([]);
   // Sesiones del primer grupo ya vienen del servidor: primera vista instantánea.
   const [sesiones, setSesiones] = useState<SesionFila[]>(sesionesIniciales);
   const [aviso, setAviso] = useState<{ texto: string; tipo: string } | null>(null);
-  const [modal, setModal] = useState<string | null>(null); // programar | editar | qr | singrupo | editar-estudiante | nuevo-estudiante
-  const [editarE, setEditarE] = useState<EstudianteFila | null>(null);
+  const [modal, setModal] = useState<string | null>(null); // programar-lote | programar | editar | qr | singrupo
   // Datos del formulario de programación: se conservan si la validación falla.
   const [prog, setProg] = useState({ tema: "", fecha: "", hora: "", duracion: "90", enlace: "" });
   const progSet = (k: keyof typeof prog) => (ev: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
     setProg(prev => ({ ...prev, [k]: ev.target.value }));
+  // Programación en lote (varios grupos, mismo horario y enlace).
+  const [lote, setLote] = useState({ tema: "", hora: "08:00", duracion: "90", enlace: "", fechaDesde: "", fechaHasta: "" });
+  const loteSet = (k: keyof typeof lote) => (ev: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
+    setLote(prev => ({ ...prev, [k]: ev.target.value }));
   const [qrImagen, setQrImagen] = useState<string | null>(null);
   const [sinGrupoLista, setSinGrupoLista] = useState<SinGrupo[]>([]);
   const [asignarA, setAsignarA] = useState<number | null>(null);
   const [cargandoSes, setCargandoSes] = useState(false);
-  const [cargandoEst, setCargandoEst] = useState(false);
-  // Acordeón de estudiantes: minimizado por defecto, la lista se carga al abrir.
-  const [verEstudiantes, setVerEstudiantes] = useState(false);
-  const estCargadasDe = useRef<number | null>(null);
   const cargaActual = useRef(0);
-  const cargaEst = useRef(0);
 
   const grupo = grupos.find(g => g.id === seleccion) ?? null;
   const totalEst = grupos.find(g => g.id === seleccion)?.estudiantes ?? 0;
@@ -68,10 +63,6 @@ export default function GruposCliente({
   async function seleccionar(id: number) {
     const token = ++cargaActual.current;
     setSeleccion(id);
-    // La lista de estudiantes se carga solo al abrir el acordeón.
-    setVerEstudiantes(false);
-    setEstudiantes([]);
-    estCargadasDe.current = null;
     setCargandoSes(true);
     try {
       const ses = await cargarSesiones(id);
@@ -80,28 +71,6 @@ export default function GruposCliente({
     } finally {
       if (token === cargaActual.current) setCargandoSes(false);
     }
-  }
-
-  /** Carga (o recarga) la lista de estudiantes del grupo. */
-  async function cargarListaEstudiantes(id: number) {
-    const token = ++cargaEst.current;
-    setCargandoEst(true);
-    try {
-      const ests = await cargarEstudiantes(id);
-      if (token !== cargaEst.current) return;
-      setEstudiantes(ests);
-      estCargadasDe.current = id;
-    } finally {
-      if (token === cargaEst.current) setCargandoEst(false);
-    }
-  }
-
-  /** Alterna el acordeón: la carga pesada ocurre solo la primera vez que se abre. */
-  function alternarEstudiantes() {
-    if (!grupo) return;
-    if (verEstudiantes) { setVerEstudiantes(false); return; }
-    setVerEstudiantes(true);
-    if (estCargadasDe.current !== grupo.id) cargarListaEstudiantes(grupo.id);
   }
 
   async function abrirModalQr() {
@@ -147,6 +116,9 @@ export default function GruposCliente({
               <div className="muted">{g.estudiantes} estudiantes · {g.sesiones} sesiones ({g.sesionesCerradas} cerradas){g.sesionAbiertaId ? " · 🟢 EN VIVO" : ""}</div>
             </button>
           ))}
+          <button className="btn" style={{ width: "100%", marginTop: 6 }} onClick={() => setModal("programar-lote")}>
+            🗓 Programar en lote (horario general)
+          </button>
           <button className="btn" style={{ width: "100%", marginTop: 6 }} onClick={async () => { setModal("singrupo"); setSinGrupoLista(await cargarSinGrupo()); }}>
             👤 Estudiantes sin grupo asignado
           </button>
@@ -234,54 +206,70 @@ export default function GruposCliente({
                 )}
               </div>
 
-              {/* Estudiantes — acordeón minimizado: la lista se carga solo al abrir */}
-              <div className="card">
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-                  <button className="btn" style={{ fontWeight: 700 }} onClick={alternarEstudiantes}>
-                    {verEstudiantes ? "▾" : "▸"} Estudiantes ({totalEst})
-                  </button>
-                  {verEstudiantes && (
-                    <button className="btn primary small" onClick={() => setModal("nuevo-estudiante")}>+ Agregar estudiante</button>
-                  )}
-                </div>
-                {verEstudiantes && (
-                  <>
-                    <p className="muted" style={{ marginTop: 6, marginBottom: 10 }}>
-                      ℹ️ Los estudiantes provienen de la lista oficial, del alta manual o de su registro propio. Podés agregarlos y editarlos directamente (✏).
-                    </p>
-                    {cargandoEst ? (
-                      <p className="cargando"><span className="spinner" /> Cargando estudiantes…</p>
-                    ) : estudiantes.length === 0 ? (
-                      <p className="vacio">Sin estudiantes todavía. Se cargan con la importación de la lista oficial (Sistema) o cuando se registran por su cuenta.</p>
-                    ) : (
-                      <table className="tabla">
-                        <thead><tr><th>Estudiante</th><th>Cédula</th><th>Carrera</th><th>Origen</th><th>% Asistencia</th><th>Examen final</th><th>Acciones</th></tr></thead>
-                        <tbody>
-                          {estudiantes.map(e => (
-                            <tr key={e.id}>
-                              <td><strong>{e.nombre}</strong><div className="muted">{e.correo || e.telefono || ""}</div></td>
-                              <td>{e.cedula}</td>
-                              <td>{e.carrera || "—"}</td>
-                              <td>{e.origen === "Excel" ? <span className="chip info">Lista oficial</span> : <span className="chip">Autoregistro</span>}</td>
-                              <td><div className="pct"><div className="bar"><div className={`fill ${e.porcentaje >= 80 ? "ok" : "warn"}`} style={{ width: `${Math.min(e.porcentaje, 100)}%` }} /></div><span>{e.porcentaje}%</span></div>
-                                <div className="muted">{e.asistencias} de {e.totalSesiones} sesiones</div></td>
-                              <td>{e.totalSesiones === 0 ? <span className="chip">Sin sesiones</span> : e.elegible ? <span className="chip ok">✓ Habilitado</span> : <span className="chip err">✗ No habilitado</span>}</td>
-                              <td className="acciones-tabla">
-                                <button className="btn small" title="Editar datos del estudiante"
-                                  onClick={() => { setEditarE(e); setModal("editar-estudiante"); }}>✏</button>
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    )}
-                  </>
-                )}
-              </div>
+              {/* Estudiantes: la gestión vive en Sistema (importación) y en el
+                  autoregistro del estudiante; aquí solo se ve el conteo. */}
             </>
           )}
         </div>
       </div>
+
+      {/* ── Modal: Programar en lote ── */}
+      {modal === "programar-lote" && (
+        <Ventana titulo="🗓 Programar en lote — horario general" onClose={() => setModal(null)}>
+          <p className="muted">
+            Crea una sesión <b>Programada</b> por cada fecha del rango (según los días elegidos) para todos los
+            grupos marcados, con la misma hora, duración y enlace virtual. Las clases se activan solas a su
+            hora: el estudiante registra su asistencia dentro del horario y, al terminar, la sesión se cierra
+            automáticamente. Fuera del horario no se registra asistencia.
+          </p>
+          <form action={async (fd) => {
+            const r = await accionProgramarSesionLote(fd);
+            if (manejar(r)) {
+              setModal(null);
+              if (grupo) setSesiones(await cargarSesiones(grupo.id));
+            }
+            // Si falla, los campos conservan lo escrito (estado controlado).
+          }}>
+            <label>Grupos (mismo horario y enlace para todos)
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 4, marginTop: 4 }}>
+                {grupos.filter(g => g.estado === "Activo").map(g => (
+                  <label key={g.id} style={{ fontWeight: 400 }}>
+                    <input type="checkbox" name="grupoIds" value={g.id} defaultChecked={g.id === seleccion} /> {g.nombre} ({g.codigo})
+                  </label>
+                ))}
+              </div>
+            </label>
+            <label>Tema (opcional, igual para todas) <input name="tema" value={lote.tema} onChange={loteSet("tema")} placeholder="Ej: Matemáticas — Preuniversitario" /></label>
+            <label>🎥 Enlace de la clase virtual (el mismo para todas)
+              <input name="enlaceVirtual" type="url" value={lote.enlace} onChange={loteSet("enlace")} placeholder="https://meet.google.com/xxx-xxxx-xxx" />
+            </label>
+            <div className="fila-campos">
+              <label>Desde <input name="fechaDesde" type="date" required value={lote.fechaDesde} onChange={loteSet("fechaDesde")} /></label>
+              <label>Hasta <input name="fechaHasta" type="date" required value={lote.fechaHasta} onChange={loteSet("fechaHasta")} /></label>
+            </div>
+            <div className="fila-campos">
+              <label>Hora (Bolivia) <input name="hora" type="time" required value={lote.hora} onChange={loteSet("hora")} /></label>
+              <label>Duración
+                <select name="duracion" value={lote.duracion} onChange={loteSet("duracion")}>
+                  <option value="30">30 min</option><option value="60">1 hora</option>
+                  <option value="90">1 h 30 min</option><option value="120">2 horas</option>
+                </select>
+              </label>
+            </div>
+            <label>Días de la semana
+              <div style={{ display: "flex", gap: 12, marginTop: 4, fontWeight: 400, flexWrap: "wrap" }}>
+                {[{ d: 1, t: "Lun" }, { d: 2, t: "Mar" }, { d: 3, t: "Mié" }, { d: 4, t: "Jue" }, { d: 5, t: "Vie" }, { d: 6, t: "Sáb" }, { d: 0, t: "Dom" }]
+                  .map(x => (
+                    <label key={x.d}>
+                      <input type="checkbox" name="dias" value={x.d} defaultChecked={x.d >= 1 && x.d <= 5} /> {x.t}
+                    </label>
+                  ))}
+              </div>
+            </label>
+            <button className="btn primary" style={{ marginTop: 12 }} type="submit">Programar lote</button>
+          </form>
+        </Ventana>
+      )}
 
       {/* ── Modal: Programar sesión ── */}
       {modal === "programar" && grupo && (
@@ -341,74 +329,6 @@ export default function GruposCliente({
           <p className="muted">Este QR es <b>permanente</b>: compártelo con los estudiantes. Cada vez que abras una sesión, al escanearlo registrarán la asistencia de la clase vigente (requieren iniciar sesión con su cuenta). Para publicarlo en el aula virtual, copia el enlace:</p>
           <button className="btn" style={{ width: "100%", marginTop: 6 }} onClick={() => navigator.clipboard.writeText(`${window.location.origin}/g/${grupo.codigo}`)}>📋 Copiar enlace del registro</button>
           <button className="btn primary" style={{ width: "100%", marginTop: 6 }} onClick={descargarPdfQr}>⬇ Descargar en PDF</button>
-        </Ventana>
-      )}
-
-      {/* ── Modal: Nuevo estudiante ── */}
-      {modal === "nuevo-estudiante" && grupo && (
-        <Ventana titulo={`👤 Agregar estudiante a ${grupo.nombre}`} onClose={() => setModal(null)}>
-          <p className="muted" style={{ marginTop: -6 }}>
-            Alta directa sin importación: el estudiante queda asignado a este grupo y podrá ingresar con su carnet.
-          </p>
-          <form action={async (fd) => {
-            fd.set("grupoId", String(grupo.id));
-            if (manejar(await accionCrearEstudiante(fd))) {
-              setModal(null);
-              cargarListaEstudiantes(grupo.id);
-            }
-          }}>
-            <div className="fila-campos">
-              <label>Cédula (CI) <input name="cedula" required autoFocus placeholder="Ej: 10525690" /></label>
-              <label>Carrera <input name="carrera" placeholder="Ej: MEDICINA" /></label>
-            </div>
-            <label>Nombres <input name="nombres" required placeholder="Ej: Juan Pérez" /></label>
-            <div className="fila-campos">
-              <label>Apellido paterno <input name="apellidoPaterno" /></label>
-              <label>Apellido materno <input name="apellidoMaterno" /></label>
-            </div>
-            <div className="fila-campos">
-              <label>📱 Celular <input name="telefono" inputMode="tel" placeholder="Ej: 71234567" /></label>
-              <label>✉️ Correo <input name="correo" type="email" placeholder="correo@ejemplo.com" /></label>
-            </div>
-            <button className="btn primary" style={{ marginTop: 12 }} type="submit">Agregar estudiante</button>
-          </form>
-        </Ventana>
-      )}
-
-      {/* ── Modal: Editar estudiante ── */}
-      {modal === "editar-estudiante" && editarE && grupo && (
-        <Ventana titulo={`✏ Editar estudiante — ${editarE.nombre}`} onClose={() => setModal(null)}>
-          <p className="muted" style={{ marginTop: -6 }}>
-            Origen: {editarE.origen === "Excel" ? "lista oficial" : "autoregistro"} · Como administrador podés modificar todos los campos.
-          </p>
-          <form action={async (fd) => {
-            fd.set("id", String(editarE.id));
-            if (manejar(await accionEditarEstudiante(fd))) {
-              setModal(null);
-              cargarListaEstudiantes(grupo.id);
-            }
-          }}>
-            <div className="fila-campos">
-              <label>Cédula (CI) <input name="cedula" defaultValue={editarE.cedula} required /></label>
-              <label>Carrera <input name="carrera" defaultValue={editarE.carrera || ""} placeholder="Ej: MEDICINA" /></label>
-            </div>
-            <label>Nombres <input name="nombres" defaultValue={editarE.nombres} required /></label>
-            <div className="fila-campos">
-              <label>Apellido paterno <input name="apellidoPaterno" defaultValue={editarE.apellido_paterno} /></label>
-              <label>Apellido materno <input name="apellidoMaterno" defaultValue={editarE.apellido_materno || ""} /></label>
-            </div>
-            <div className="fila-campos">
-              <label>📱 Celular <input name="telefono" defaultValue={editarE.telefono || ""} inputMode="tel" /></label>
-              <label>✉️ Correo <input name="correo" defaultValue={editarE.correo || ""} type="email" /></label>
-            </div>
-            <label>Grupo
-              <select name="grupoId" defaultValue={String(editarE.grupo_id ?? grupo.id)}>
-                <option value="">— sin grupo —</option>
-                {grupos.map(x => <option key={x.id} value={x.id}>{x.nombre} ({x.codigo})</option>)}
-              </select>
-            </label>
-            <button className="btn primary" style={{ marginTop: 12 }} type="submit">Guardar cambios</button>
-          </form>
         </Ventana>
       )}
 

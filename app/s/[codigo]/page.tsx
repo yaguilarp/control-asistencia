@@ -1,5 +1,5 @@
 import { supabaseServer as sb } from "@/lib/supabase";
-import { estudianteSesionActual, nombreCompleto, politica } from "@/lib/datos";
+import { estudianteSesionActual, nombreCompleto, politica, sincronizarSesiones } from "@/lib/datos";
 import { fechaHoraLocal, horaLocal } from "@/lib/tiempo";
 import CheckinClient from "@/components/CheckinClient";
 
@@ -7,6 +7,7 @@ export const dynamic = "force-dynamic";
 
 export default async function PaginaCheckin({ params }: { params: Promise<{ codigo: string }> }) {
   const { codigo } = await params;
+  await sincronizarSesiones(); // abre/cierra sesiones según horario programado
 
   // Con sesión de carnet abierta el estudiante va identificado; si no, el
   // formulario pedirá su cédula.

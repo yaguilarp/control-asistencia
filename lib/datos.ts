@@ -321,6 +321,115 @@ export async function crearSesion(grupoId: number, tema: string, duracionMin: nu
   return { sesion, grupo: grupo.nombre };
 }
 
+/**
+ * Programación en lote: una sesión Programada por cada fecha del rango que
+ * caiga en los días de semana elegidos, para cada grupo seleccionado — todas
+ * con la misma hora, duración y enlace virtual (horario general del curso).
+ * Se omiten (sin abortar el lote) las fechas pasadas o que solapen con otra
+ * sesión abierta/programada del grupo.
+ */
+export async function crearSesionesLote(p: {
+  grupoIds: number[]; hora: string; duracionMin: number; enlaceVirtual?: string; tema?: string;
+  fechaDesde: string; fechaHasta: string; diasSemana: number[];
+}) {
+  const ids = [...new Set((p.grupoIds ?? []).filter(n => Number.isInteger(n) && n > 0))];
+  if (!ids.length) return error("Elegí al menos un grupo");
+  if (!/^\d{2}:\d{2}$/.test(p.hora ?? "")) return error("Indicá la hora de la clase");
+  if (p.duracionMin < 5 || p.duracionMin > 480) return error("La duración debe estar entre 5 y 480 minutos");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(p.fechaDesde ?? "") || !/^\d{4}-\d{2}-\d{2}$/.test(p.fechaHasta ?? ""))
+    return error("Indicá el rango de fechas");
+  if (p.fechaDesde > p.fechaHasta) return error("La fecha inicial es posterior a la final");
+  const dias = new Set((p.diasSemana ?? []).filter(d => d >= 0 && d <= 6)); // getUTCDay: 0=dom … 6=sáb
+  if (!dias.size) return error("Elegí al menos un día de la semana");
+
+  const { data: grupos } = await sb.from("grupo").select("*").in("id", ids).eq("estado", "Activo");
+  if (!grupos?.length) return error("No hay grupos activos en la selección", 404);
+  const params = await parametros();
+  const zona = params.zona_horaria || "America/La_Paz";
+  const ahoraMs = Date.now();
+
+  // Sesiones existentes de esos grupos: base de numeración + ventanas ocupadas.
+  const { data: existentes } = await sb.from("sesion_clase")
+    .select("grupo_id, numero, inicio, cierre_previsto, estado").in("grupo_id", ids);
+  const maxNum = new Map<number, number>();
+  const ocupadas = new Map<number, { ini: number; fin: number }[]>();
+  for (const s of existentes ?? []) {
+    maxNum.set(s.grupo_id, Math.max(maxNum.get(s.grupo_id) ?? 0, s.numero));
+    if (s.estado === "Abierta" || s.estado === "Programada") {
+      if (!ocupadas.has(s.grupo_id)) ocupadas.set(s.grupo_id, []);
+      ocupadas.get(s.grupo_id)!.push({ ini: new Date(s.inicio).getTime(), fin: new Date(s.cierre_previsto ?? s.inicio).getTime() });
+    }
+  }
+
+  const programadas: { grupoId: number; inicio: Date; fin: Date }[] = [];
+  const omitidas: { grupo: string; fecha: string; motivo: string }[] = [];
+  const [iy, im, idd] = p.fechaDesde.split("-").map(Number);
+  const [fy, fm, fd] = p.fechaHasta.split("-").map(Number);
+  for (let cur = Date.UTC(iy, im - 1, idd), fin = Date.UTC(fy, fm - 1, fd); cur <= fin; cur += 86400000) {
+    const dt = new Date(cur);
+    const clave = dt.toISOString().slice(0, 10);
+    if (!dias.has(dt.getUTCDay())) continue;
+    const inicio = utcDesdeHoraLocal(`${clave}T${p.hora}`, zona);
+    const finSesion = new Date(inicio.getTime() + p.duracionMin * 60000);
+    if (inicio.getTime() <= ahoraMs) {
+      for (const g of grupos) omitidas.push({ grupo: `${g.nombre} (${g.codigo})`, fecha: clave, motivo: "fecha pasada" });
+      continue;
+    }
+    for (const g of grupos) {
+      if (!ocupadas.has(g.id)) ocupadas.set(g.id, []);
+      const lista = ocupadas.get(g.id)!;
+      if (lista.some(w => inicio.getTime() < w.fin && w.ini < finSesion.getTime())) {
+        omitidas.push({ grupo: `${g.nombre} (${g.codigo})`, fecha: clave, motivo: "solapa con otra sesión" });
+        continue;
+      }
+      lista.push({ ini: inicio.getTime(), fin: finSesion.getTime() }); // también bloquea duplicados dentro del lote
+      programadas.push({ grupoId: g.id, inicio, fin: finSesion });
+    }
+  }
+
+  if (!programadas.length)
+    return error("Nada para programar: todas las fechas del rango quedaron omitidas (pasadas o solapadas)");
+
+  // Códigos únicos para todo el lote (verificación en una sola consulta).
+  const codigos = new Set<string>();
+  while (codigos.size < programadas.length) {
+    const c = codigoAleatorio();
+    if (!codigos.has(c)) codigos.add(c);
+  }
+  for (let intento = 0; intento < 5; intento++) {
+    const { data: chocan } = await sb.from("sesion_clase").select("codigo").in("codigo", [...codigos]);
+    if (!chocan?.length) break;
+    for (const c of chocan) {
+      codigos.delete(c.codigo);
+      while (codigos.size < programadas.length) { const n = codigoAleatorio(); if (!codigos.has(n)) codigos.add(n); }
+    }
+  }
+
+  const listaCodigos = [...codigos];
+  const sigNum = new Map<number, number>();
+  const filas = programadas.map((s, i) => {
+    const n = (sigNum.get(s.grupoId) ?? 0) + 1;
+    sigNum.set(s.grupoId, n);
+    return {
+      grupo_id: s.grupoId, numero: (maxNum.get(s.grupoId) ?? 0) + n,
+      codigo: listaCodigos[i],
+      tema: p.tema?.trim() || null, inicio: s.inicio.toISOString(), cierre_previsto: s.fin.toISOString(),
+      estado: "Programada", enlace_virtual: p.enlaceVirtual?.trim() || null,
+    };
+  });
+  const { data: creadas, error: err } = await sb.from("sesion_clase").insert(filas).select();
+  if (err) return error(err.message);
+  await auditar("admin", "ProgramarSesionLote",
+    `${creadas?.length ?? 0} sesiones programadas para ${grupos.length} grupo(s) [${grupos.map(g => g.codigo).join(", ")}] ` +
+    `del ${p.fechaDesde} al ${p.fechaHasta} a las ${p.hora} (${zona})${p.enlaceVirtual ? " con enlace virtual" : ""}` +
+    (omitidas.length ? `; ${omitidas.length} omitidas` : ""));
+  return {
+    ok: true,
+    mensaje: `${creadas?.length ?? 0} sesiones programadas${omitidas.length ? ` · ${omitidas.length} omitidas (pasadas o solapadas)` : ""}`,
+    creadas: creadas?.length ?? 0, omitidas,
+  };
+}
+
 export async function abrirSesion(id: number) {
   const { data: s } = await sb.from("sesion_clase").select("*").eq("id", id).maybeSingle();
   if (!s) return error("Sesión no encontrada", 404);
@@ -347,6 +456,7 @@ export async function cancelarSesion(id: number) {
 }
 
 export async function listarSesiones(grupoId: number) {
+  await sincronizarSesiones(); // abre/cierra sesiones según horario programado
   // 2 consultas fijas en vez de una por sesión.
   const { data } = await sb.from("sesion_clase").select("*").eq("grupo_id", grupoId).order("inicio", { ascending: false });
   const ids = (data ?? []).map(s => s.id);
@@ -379,6 +489,7 @@ export async function detalleSesion(id: number) {
 }
 
 export async function sesionesAbiertas() {
+  await sincronizarSesiones(); // abre/cierra sesiones según horario programado
   const { data } = await sb.from("sesion_clase").select("*").eq("estado", "Abierta").order("inicio", { ascending: false });
   const lista = [];
   for (const s of data ?? []) {
@@ -417,6 +528,7 @@ export async function registrarIngresoComoAsistencia(ficha: Estudiante) {
 }
 
 async function sesionVigenteDeGrupo(codigoGrupo: string) {
+  await sincronizarSesiones(); // abre/cierra sesiones según horario programado
   const { data: grupo } = await sb.from("grupo").select("*").eq("codigo", codigoGrupo.toUpperCase()).maybeSingle();
   if (!grupo) return { err: error("Grupo no encontrado. Verifica el código QR.", 404) };
   if (grupo.estado !== "Activo") return { err: error("El grupo está cerrado", 409) };
@@ -437,6 +549,7 @@ async function anticipacionMinutos(): Promise<number> {
  * pasadas de tiempo o futuras no cuentan.
  */
 export async function sesionVigente(grupoId: number): Promise<Sesion | null> {
+  await sincronizarSesiones(); // abre/cierra sesiones según horario programado
   const anticipacion = await anticipacionMinutos();
   const ahora = Date.now();
   const { data: candidatas } = await sb.from("sesion_clase").select("*")
@@ -542,10 +655,12 @@ async function conteoEstudianteConSesion(estudianteId: number, grupoId: number) 
   return { computo: computo ?? 0, total, pct: total ? Math.round(((computo ?? 0) * 100 / total) * 100) / 100 : 0 };
 }
 
-export async function cerrarSesion(id: number) {
+export async function cerrarSesion(id: number, origen: "admin" | "auto" = "admin") {
   const { data: s } = await sb.from("sesion_clase").select("*, grupo:grupo_id(nombre)").eq("id", id).maybeSingle();
   if (!s) return error("Sesión no encontrada", 404);
-  if (s.estado !== "Abierta") return error("La sesión no está abierta", 409);
+  // "Programada" también se admite: una clase a la que nadie entró se cierra
+  // igual al pasar su horario (todos quedan Ausente), vía sincronización.
+  if (s.estado !== "Abierta" && s.estado !== "Programada") return error("La sesión no está abierta", 409);
   const pol = await politica();
 
   const { data: estudiantes } = await sb.from("estudiante").select("*").eq("grupo_id", s.grupo_id).eq("activo", true);
@@ -624,8 +739,34 @@ export async function cerrarSesion(id: number) {
   if (proximos.length) agregar("ProximoLimite", "Advertencia", `Próximo(s) al límite (${pol.umbral}%): ${proximos.join(", ")}`);
 
   if (alertas.length) await sb.from("alerta").insert(alertas);
-  await auditar("SACAE-auto", "CerrarSesion", `Sesión ${id} cerrada con ${ausentes.length} inasistencia(s)`);
+  await auditar("SACAE-auto", "CerrarSesion",
+    `Sesión ${id} cerrada con ${ausentes.length} inasistencia(s)${origen === "auto" ? " (cierre automático al pasar el horario)" : ""}`);
   return { inasistencias: ausentes.map(a => nombreDe.get(a.id)), alertas: alertas.length };
+}
+
+/**
+ * Sincronización automática de sesiones según los horarios programados:
+ *  · Abre (Programada → Abierta) toda clase cuya hora de inicio ya llegó.
+ *  · Cierra toda clase que pasó su cierre previsto, registrando ausencias
+ *    y recalculando el historial, igual que el cierre manual del admin.
+ * Se invoca al cargar las páginas clave (portal del estudiante, grupos,
+ * sesión en vivo y QR del grupo) para que el administrador no tenga que
+ * abrir ni cerrar cada clase a mano. Limitada a 20 cierres por invocación
+ * para no saturar la primera carga tras varios días sin tráfico.
+ */
+export async function sincronizarSesiones() {
+  const ahora = new Date();
+  const { data: vencidas } = await sb.from("sesion_clase").select("id")
+    .in("estado", ["Abierta", "Programada"]).lt("cierre_previsto", ahora.toISOString()).limit(20);
+  for (const s of vencidas ?? []) await cerrarSesion(s.id, "auto");
+
+  const { data: porAbrir } = await sb.from("sesion_clase").select("id, numero").eq("estado", "Programada")
+    .lte("inicio", ahora.toISOString()).gt("cierre_previsto", ahora.toISOString());
+  for (const s of porAbrir ?? []) {
+    await sb.from("sesion_clase").update({ estado: "Abierta" }).eq("id", s.id);
+    await auditar("SACAE-auto", "AutoAperturaHorario",
+      `Sesión ${s.id} (Clase N.º ${String(s.numero).padStart(2, "0")}) abierta automáticamente a su hora programada`);
+  }
 }
 
 /* ══════════════ Reportes ══════════════ */
@@ -828,6 +969,7 @@ export async function tablero() {
 }
 
 export async function panelDe(estudianteId: number) {
+  await sincronizarSesiones(); // abre/cierra sesiones según horario programado
   const { data: e } = await sb.from("estudiante").select("*, grupo:grupo_id(nombre)").eq("id", estudianteId).maybeSingle();
   if (!e) return error("Estudiante no encontrado", 404);
   const historial = await historialEstudiante(estudianteId) as unknown as Record<string, unknown> & { porcentaje: number };

@@ -34,20 +34,12 @@ export default function FormularioCarnet({ next }: { next?: string }) {
         </div>
       )}
 
-      <p className="nota-paso">
-        Ingresá tu carnet (CI): si figura en la base de datos entrarás a tu portal con el enlace de la
-        clase virtual y tu avance de asistencia. Si ingresas durante el horario de una clase programada,
-        tu asistencia se registra automáticamente.
-      </p>
-
       <style>{`
         .campo span{display:block;font-size:12px;font-weight:600;color:var(--muted);margin:4px 0 4px;text-align:left}
         .btn-primario{padding:11px 14px;border-radius:10px;border:0;background:var(--primario);color:#fff;
           font-family:inherit;font-size:14px;font-weight:600;cursor:pointer}
         .btn-primario:hover:not(:disabled){background:#1d4ed8}
         .btn-primario:disabled{opacity:.6;cursor:wait}
-        .nota-paso{margin:14px 0 0;font-size:12.5px;color:var(--muted);background:var(--primario-suave);
-          border-radius:8px;padding:9px 12px}
         .sugerencia-registro{margin:10px 0 0;font-size:12.5px;color:var(--texto);background:#fffbeb;
           border:1px solid #f59e0b;border-radius:10px;padding:10px 12px}
       `}</style>

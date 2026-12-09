@@ -51,19 +51,22 @@ export default async function PortalEstudiante() {
         </div>
         <h1 style={{ marginTop: 8 }}>Bienvenido(a) {datos.nombre}</h1>
         <p className="muted" style={{ margin: "2px 0 0" }}>
-          al grupo <b>{datos.grupo}</b>
+          Grupo <b>{datos.grupo}</b>
           {ficha.carrera ? <> · carrera <b>{ficha.carrera}</b></> : null}
         </p>
 
         {hoy.registrada ? (
-          <div className="hoy ok">
-            {hoy.cerrada ? (
-              <>✔️ Tu asistencia a la clase de hoy ya se registró <span className="chip ok">{hoy.estado === "Tardanza" ? "Tardanza" : "Presente"}</span></>
-            ) : (
-              <>✔️ Estás presente en la clase programada de hoy{hoy.inicio ? <> · comienza a las {horaLocal(hoy.inicio, zona)}</> : null} <span className="chip ok">{hoy.estado === "Tardanza" ? "Tardanza" : "Presente"}</span></>
-            )}
-            <BotonRefrescar />
-          </div>
+          hoy.sesionAbierta ? (
+            <div className="hoy ok">
+              ✔️ Asistencia registrada correctamente a Hora: {hoy.horaRegistro ? horaLocal(hoy.horaRegistro, zona) : "—"} <span className="chip ok">{hoy.estado === "Tardanza" ? "Tardanza" : "Presente"}</span>
+              <BotonRefrescar />
+            </div>
+          ) : (
+            <div className="hoy ok">
+              ✔️ Asistencia registrada de hoy a Hrs.: {hoy.horaRegistro ? horaLocal(hoy.horaRegistro, zona) : "—"} <span className="chip ok">{hoy.estado === "Tardanza" ? "Tardanza" : "Presente"}</span>
+              <BotonRefrescar />
+            </div>
+          )
         ) : hoy.sesionAbierta ? (
           <div className="hoy activa">
             📱 La clase está abierta — el registro está disponible
@@ -74,9 +77,7 @@ export default async function PortalEstudiante() {
           <div className="hoy cerrada">⛔ El tiempo programado para la clase de hoy ya finalizó</div>
         ) : hoy.inicio ? (
           <div className="hoy neutra">⏰ La clase de hoy comienza a las {horaLocal(hoy.inicio, zona)}</div>
-        ) : (
-          <div className="hoy neutra">Hoy no hay clase programada</div>
-        )}
+        ) : null}
 
         {hoy.enlaceVirtual && !hoy.cerrada && hoy.sesionAbierta && !hoy.registrada && (
           <a

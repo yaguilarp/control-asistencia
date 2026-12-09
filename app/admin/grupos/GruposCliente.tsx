@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import Link from "next/link";
 import QRCode from "qrcode";
 import { jsPDF } from "jspdf";
@@ -18,18 +18,20 @@ type SesionFila = { id: number; numero: number; codigo: string; tema: string | n
 type SinGrupo = { id: number; nombre: string; cedula: string };
 
 export default function GruposCliente({
-  grupos, cargarEstudiantes, cargarSesiones, cargarSinGrupo, zona = ZONA_INSTITUTO,
+  grupos, cargarEstudiantes, cargarSesiones, cargarSinGrupo, sesionesIniciales, zona = ZONA_INSTITUTO,
 }: {
   grupos: GrupoConConteo[];
   cargarEstudiantes: (grupoId: number) => Promise<EstudianteFila[]>;
   cargarSesiones: (grupoId: number) => Promise<SesionFila[]>;
   cargarSinGrupo: () => Promise<SinGrupo[]>;
+  sesionesIniciales: SesionFila[];
   zona?: string;
 }) {
   const fmt = (iso: string) => fechaHoraLocal(iso, zona);
   const [seleccion, setSeleccion] = useState<number | null>(grupos[0]?.id ?? null);
   const [estudiantes, setEstudiantes] = useState<EstudianteFila[]>([]);
-  const [sesiones, setSesiones] = useState<SesionFila[]>([]);
+  // Sesiones del primer grupo ya vienen del servidor: primera vista instantánea.
+  const [sesiones, setSesiones] = useState<SesionFila[]>(sesionesIniciales);
   const [aviso, setAviso] = useState<{ texto: string; tipo: string } | null>(null);
   const [modal, setModal] = useState<string | null>(null); // programar | editar | qr | singrupo | editar-estudiante | nuevo-estudiante
   const [editarE, setEditarE] = useState<EstudianteFila | null>(null);
@@ -47,7 +49,6 @@ export default function GruposCliente({
   const estCargadasDe = useRef<number | null>(null);
   const cargaActual = useRef(0);
   const cargaEst = useRef(0);
-  const autoCargado = useRef(false);
 
   const grupo = grupos.find(g => g.id === seleccion) ?? null;
   const totalEst = grupos.find(g => g.id === seleccion)?.estudiantes ?? 0;
@@ -56,14 +57,6 @@ export default function GruposCliente({
   const claveDia = new Intl.DateTimeFormat("en-CA", { timeZone: zona });
   const hoyKey = claveDia.format(new Date());
   const esHoy = (iso: string) => claveDia.format(new Date(iso)) === hoyKey;
-
-  // La selección por defecto carga sus listas al abrir la página.
-  useEffect(() => {
-    if (autoCargado.current || !seleccion) return;
-    autoCargado.current = true;
-    seleccionar(seleccion);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [seleccion]);
 
   function avisar(texto: string, tipo = "") { setAviso({ texto, tipo }); setTimeout(() => setAviso(null), 4500); }
   function manejar(r: Record<string, unknown> | null | undefined): boolean {

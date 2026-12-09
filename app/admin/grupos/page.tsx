@@ -7,6 +7,9 @@ export const dynamic = "force-dynamic";
 export default async function PaginaGrupos() {
   const grupos = await listarGrupos();
   const { zona_horaria } = await parametros();
+  // Sesiones del primer grupo renderizadas en servidor: la primera vista
+  // llega completa con el HTML y no sufre el cold start del server action.
+  const sesionesIniciales = grupos.length ? await listarSesiones(grupos[0].id) : [];
 
   async function cargarEstudiantes(grupoId: number) {
     "use server";
@@ -29,6 +32,7 @@ export default async function PaginaGrupos() {
         cargarEstudiantes={cargarEstudiantes}
         cargarSesiones={cargarSesiones}
         cargarSinGrupo={cargarSinGrupo}
+        sesionesIniciales={sesionesIniciales}
         zona={zona_horaria || "America/La_Paz"}
       />
     </>

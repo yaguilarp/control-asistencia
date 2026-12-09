@@ -150,9 +150,10 @@ table.tabla { width: 100%; border-collapse: collapse; font-size: 13.5px; }
 table.matriz { border-collapse: separate; border-spacing: 2px 3px; font-size: 12px; white-space: nowrap; }
 .matriz th, .matriz td { text-align: center; padding: 5px 7px; border-radius: 8px; }
 .matriz thead th { background: var(--primario); color: #fff; position: sticky; top: 0; border-radius: 0; }
-.matriz td.nombre { text-align: left; white-space: normal; min-width: 190px; font-weight: 700; }
-.matriz .celda-f { background: #fee2e2; color: var(--err); font-weight: 700; }
-.matriz .celda-p { background: #dcfce7; color: var(--ok); font-weight: 700; }
+.matriz td.nombre { text-align: left; white-space: normal; min-width: 190px; }
+.matriz .celda-f { background: #fee2e2; color: var(--err); }
+.matriz .celda-p { background: #dcfce7; color: var(--ok); }
 .matriz .celda-x { color: var(--muted); background: #f8fafc; }
-.matriz .celda-sem, .matriz .celda-total { font-weight: 700; background: var(--primario-suave); }
+.matriz .celda-sem { font-weight: 700; background: var(--primario-suave); }
+.matriz .celda-total { background: var(--primario-suave); }
 .matriz tbody td:first-child, .matriz tbody td:nth-child(2) { color: var(--muted); background: #f8fafc; }

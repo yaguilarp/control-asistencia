@@ -15,12 +15,15 @@ const env = Object.fromEntries(
 const URL_DB = env.NEXT_PUBLIC_SUPABASE_URL;
 const KEY = env.SUPABASE_SERVICE_ROLE_KEY;
 const EJECUTAR = process.argv.includes("--ejecutar");
-
-const ARCHIVOS = [
-  { archivo: "GRUPO2_.xlsx", grupoId: 1 },
-  { archivo: "GRUPO3_.xlsx", grupoId: 2 },
-  { archivo: "GRUPO4_.xlsx", grupoId: 3 },
-];
+// --archivos "GRUPO2.xlsx:1,GRUPO3.xlsx:2,GRUPO4.xlsx:3" para indicar los archivos
+const argArchivos = (process.argv.find(a => a.startsWith("--archivos=")) || "").split("=")[1];
+const ARCHIVOS = argArchivos
+  ? argArchivos.split(",").map(p => { const [archivo, grupoId] = p.split(":"); return { archivo, grupoId: Number(grupoId) }; })
+  : [
+      { archivo: "GRUPO2_.xlsx", grupoId: 1 },
+      { archivo: "GRUPO3_.xlsx", grupoId: 2 },
+      { archivo: "GRUPO4_.xlsx", grupoId: 3 },
+    ];
 const HORA_INICIO = "12:00:00+00:00"; // 08:00 Bolivia (America/La_Paz)
 
 async function api(ruta, metodo, cuerpo, prefer) {
@@ -48,7 +51,8 @@ const fechaDeSerial = serial => new Date(Date.UTC(1899, 11, 30) + serial * 86400
   const resumen = [];
   for (const { archivo, grupoId } of ARCHIVOS) {
     const wb = XLSX.readFile(path.join("D:/YAP", archivo));
-    const filas = XLSX.utils.sheet_to_json(wb.Sheets["ASISTENCIA"], { header: 1, defval: "" });
+    const nombreHoja = wb.SheetNames.find(n => n.startsWith("ASISTENCIA")) || wb.SheetNames[0];
+    const filas = XLSX.utils.sheet_to_json(wb.Sheets[nombreHoja], { header: 1, defval: "" });
 
     // Columnas de fecha: fila índice 3 con seriales numéricos
     const columnas = [];
@@ -110,15 +114,23 @@ const fechaDeSerial = serial => new Date(Date.UTC(1899, 11, 30) + serial * 86400
     const todosCodigos = await api("/rest/v1/sesion_clase?select=codigo", "GET");
     for (const c of todosCodigos) codigos.add(c.codigo);
 
-    // Sesiones migradas previamente (reanudación): reutilizar por fecha de inicio
-    const yaMigradas = await api(`/rest/v1/sesion_clase?select=id,inicio,codigo&grupo_id=eq.${r.grupoId}&codigo=like.MIG${r.grupoId}-*`, "GET");
-    const sesionPorFecha = new Map(yaMigradas.map(s => [s.inicio.slice(0, 10), s.id]));
-    const yaExistentes = [...sesionPorFecha.values()].length;
+    // Sesiones ya existentes del grupo: reutilizar por fecha de inicio
+    // (migraciones previas y cualquier sesión del grupo para esa fecha)
+    const todas = await api(`/rest/v1/sesion_clase?select=id,inicio,codigo,estado&grupo_id=eq.${r.grupoId}&order=inicio`, "GET");
+    const sesionPorFecha = new Map();
+    const porCerrar = [];
+    for (const s of todas) {
+      const fecha = s.inicio.slice(0, 10);
+      if (!sesionPorFecha.has(fecha)) {
+        sesionPorFecha.set(fecha, s.id);
+        if (s.estado !== "Cerrada") porCerrar.push(s);
+      }
+    }
 
     // Fechas ordenadas; una sesión por fecha con marcas
     const fechas = [...new Set(r.asistencias.map(a => a.fecha))].sort();
     for (const fecha of fechas) {
-      if (sesionPorFecha.has(fecha)) continue; // reanudación: ya existe
+      if (sesionPorFecha.has(fecha)) continue; // ya existe una sesión para esa fecha
       numero += 1;
       let codigo = `MIG${r.grupoId}-${numero}`;
       let n = numero;
@@ -133,6 +145,15 @@ const fechaDeSerial = serial => new Date(Date.UTC(1899, 11, 30) + serial * 86400
       }, "return=representation");
       sesionPorFecha.set(fecha, creada[0].id);
     }
+    // Las fechas con asistencia registrada deben quedar cerradas
+    for (const s of porCerrar) {
+      const fecha = s.inicio.slice(0, 10);
+      if (fechas.includes(fecha)) {
+        const cierre = new Date(new Date(`${fecha}T${HORA_INICIO}`).getTime() + 90 * 60000).toISOString();
+        await api(`/rest/v1/sesion_clase?id=eq.${s.id}`, "PATCH", { estado: "Cerrada", cerrada_at: cierre });
+        console.log(`  · sesión ${s.codigo} (${fecha}) pasó a Cerrada por tener asistencia importada`);
+      }
+    }
 
     // Asistencias en lotes (upsert: reanudable sin duplicar)
     const filas = r.asistencias.map(a => ({
@@ -143,7 +164,7 @@ const fechaDeSerial = serial => new Date(Date.UTC(1899, 11, 30) + serial * 86400
     for (let i = 0; i < filas.length; i += 400) {
       await api("/rest/v1/asistencia?on_conflict=sesion_id,estudiante_id", "POST", filas.slice(i, i + 400), "resolution=merge-duplicates,return=minimal");
     }
-    console.log(`✔ ${r.grupo}: ${yaExistentes ? `reanudado (${yaExistentes} sesiones ya existían), ` : ""}${fechas.length} sesiones, ${filas.length} asistencias (upsert)`);
+    console.log(`✔ ${r.grupo}: ${fechas.length} sesiones, ${filas.length} asistencias (upsert)`);
   }
   console.log("» Migración completa");
 })().catch(e => { console.error("ERROR:", e.message); process.exit(1); });

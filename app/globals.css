@@ -157,3 +157,8 @@ table.matriz { border-collapse: separate; border-spacing: 2px 3px; font-size: 12
 .matriz .celda-sem { font-weight: 700; background: var(--primario-suave); }
 .matriz .celda-total { background: var(--primario-suave); }
 .matriz tbody td:first-child, .matriz tbody td:nth-child(2) { color: var(--muted); background: #f8fafc; }
+
+/* Spinner de carga (listas del admin) */
+.spinner{display:inline-block;width:18px;height:18px;border:3px solid #e2e8f0;border-top-color:var(--primario);border-radius:50%;animation:girar .8s linear infinite;vertical-align:-4px}
+@keyframes girar{to{transform:rotate(360deg)}}
+.cargando{display:flex;align-items:center;gap:10px;justify-content:center;padding:18px 0;color:var(--muted)}

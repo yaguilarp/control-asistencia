@@ -70,16 +70,21 @@ async function auditar(usuario: string, accion: string, detalle: string) {
 
 /* ══════════════ Grupos ══════════════ */
 export async function listarGrupos() {
+  // Consultas en lote (3 en total): con la versión por-grupo eran 4 consultas
+  // por grupo y la página tardaba en cargar.
   const { data: grupos } = await sb.from("grupo").select("*").order("id");
-  const lista = [];
-  for (const g of grupos ?? []) {
-    const { count: est } = await sb.from("estudiante").select("id", { count: "exact", head: true }).eq("grupo_id", g.id).eq("activo", true);
-    const { count: ses } = await sb.from("sesion_clase").select("id", { count: "exact", head: true }).eq("grupo_id", g.id);
-    const { count: cer } = await sb.from("sesion_clase").select("id", { count: "exact", head: true }).eq("grupo_id", g.id).eq("estado", "Cerrada");
-    const { data: abierta } = await sb.from("sesion_clase").select("id").eq("grupo_id", g.id).eq("estado", "Abierta").limit(1).maybeSingle();
-    lista.push({ ...g, estudiantes: est ?? 0, sesiones: ses ?? 0, sesionesCerradas: cer ?? 0, sesionAbiertaId: abierta?.id ?? null });
-  }
-  return lista;
+  const { data: estudiantes } = await sb.from("estudiante").select("grupo_id").eq("activo", true);
+  const { data: sesiones } = await sb.from("sesion_clase").select("id, grupo_id, estado").order("inicio", { ascending: false });
+  const estPor = new Map<number, number>();
+  for (const e of estudiantes ?? []) if (e.grupo_id) estPor.set(e.grupo_id, (estPor.get(e.grupo_id) ?? 0) + 1);
+  return (grupos ?? []).map(g => {
+    const del = (sesiones ?? []).filter(s => s.grupo_id === g.id);
+    return {
+      ...g, estudiantes: estPor.get(g.id) ?? 0, sesiones: del.length,
+      sesionesCerradas: del.filter(s => s.estado === "Cerrada").length,
+      sesionAbiertaId: del.find(s => s.estado === "Abierta")?.id ?? null,
+    };
+  });
 }
 
 export async function crearGrupo(nombre: string, descripcion: string) {
@@ -154,14 +159,25 @@ export async function conteoEstudiante(estudianteId: number) {
 }
 
 export async function listarEstudiantes(grupoId: number) {
+  // En lote (4 consultas fijas): la versión anterior hacía 4 consultas por
+  // estudiante (conteoEstudiante) y la lista tardaba demasiado en grupos grandes.
   const { data } = await sb.from("estudiante").select("*").eq("grupo_id", grupoId).eq("activo", true)
     .order("apellido_paterno").order("nombres");
-  const lista = [];
-  for (const e of data ?? []) {
-    const c = await conteoEstudiante(e.id);
-    lista.push({ ...e, nombre: nombreCompleto(e), ...c });
-  }
-  return lista;
+  const { data: sesiones } = await sb.from("sesion_clase").select("id").eq("grupo_id", grupoId).eq("estado", "Cerrada");
+  const idsSesion = (sesiones ?? []).map(s => s.id);
+  const idsEst = (data ?? []).map(e => e.id);
+  const filas = idsSesion.length && idsEst.length
+    ? (await sb.from("asistencia").select("estudiante_id, estado").in("sesion_id", idsSesion).in("estudiante_id", idsEst)).data ?? []
+    : [];
+  const { umbral } = await politica();
+  const porEst = new Map<number, number>();
+  for (const f of filas) if (COMPUTABLES.includes(f.estado)) porEst.set(f.estudiante_id, (porEst.get(f.estudiante_id) ?? 0) + 1);
+  return (data ?? []).map(e => {
+    const total = idsSesion.length;
+    const asistencias = porEst.get(e.id) ?? 0;
+    const porcentaje = total ? Math.round((asistencias * 100 / total) * 100) / 100 : 0;
+    return { ...e, nombre: nombreCompleto(e), asistencias, totalSesiones: total, porcentaje, elegible: porcentaje >= umbral };
+  });
 }
 
 export async function estudiantesSinGrupo() {
@@ -331,13 +347,15 @@ export async function cancelarSesion(id: number) {
 }
 
 export async function listarSesiones(grupoId: number) {
+  // 2 consultas fijas en vez de una por sesión.
   const { data } = await sb.from("sesion_clase").select("*").eq("grupo_id", grupoId).order("inicio", { ascending: false });
-  const lista = [];
-  for (const s of data ?? []) {
-    const { count } = await sb.from("asistencia").select("id", { count: "exact", head: true }).eq("sesion_id", s.id).neq("estado", "Ausente");
-    lista.push({ ...s, presentes: count ?? 0 });
-  }
-  return lista;
+  const ids = (data ?? []).map(s => s.id);
+  const { data: asist } = ids.length
+    ? await sb.from("asistencia").select("sesion_id").in("sesion_id", ids).neq("estado", "Ausente")
+    : { data: [] as { sesion_id: number }[] };
+  const conteo = new Map<number, number>();
+  for (const a of asist ?? []) conteo.set(a.sesion_id, (conteo.get(a.sesion_id) ?? 0) + 1);
+  return (data ?? []).map(s => ({ ...s, presentes: conteo.get(s.id) ?? 0 }));
 }
 
 export async function detalleSesion(id: number) {

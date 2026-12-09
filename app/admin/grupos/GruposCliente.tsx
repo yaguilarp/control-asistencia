@@ -40,9 +40,30 @@ export default function GruposCliente({
   const [qrImagen, setQrImagen] = useState<string | null>(null);
   const [sinGrupoLista, setSinGrupoLista] = useState<SinGrupo[]>([]);
   const [asignarA, setAsignarA] = useState<number | null>(null);
+  const [cargandoSes, setCargandoSes] = useState(false);
+  const [cargandoEst, setCargandoEst] = useState(false);
+  // Acordeón de estudiantes: minimizado por defecto, la lista se carga al abrir.
+  const [verEstudiantes, setVerEstudiantes] = useState(false);
+  const estCargadasDe = useRef<number | null>(null);
+  const cargaActual = useRef(0);
+  const cargaEst = useRef(0);
+  const autoCargado = useRef(false);
 
   const grupo = grupos.find(g => g.id === seleccion) ?? null;
   const totalEst = grupos.find(g => g.id === seleccion)?.estudiantes ?? 0;
+
+  // Día de cada fecha en la zona del instituto (para marcar la sesión de hoy).
+  const claveDia = new Intl.DateTimeFormat("en-CA", { timeZone: zona });
+  const hoyKey = claveDia.format(new Date());
+  const esHoy = (iso: string) => claveDia.format(new Date(iso)) === hoyKey;
+
+  // La selección por defecto carga sus listas al abrir la página.
+  useEffect(() => {
+    if (autoCargado.current || !seleccion) return;
+    autoCargado.current = true;
+    seleccionar(seleccion);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [seleccion]);
 
   function avisar(texto: string, tipo = "") { setAviso({ texto, tipo }); setTimeout(() => setAviso(null), 4500); }
   function manejar(r: Record<string, unknown> | null | undefined): boolean {
@@ -52,9 +73,42 @@ export default function GruposCliente({
   }
 
   async function seleccionar(id: number) {
+    const token = ++cargaActual.current;
     setSeleccion(id);
-    setEstudiantes(await cargarEstudiantes(id));
-    setSesiones(await cargarSesiones(id));
+    // La lista de estudiantes se carga solo al abrir el acordeón.
+    setVerEstudiantes(false);
+    setEstudiantes([]);
+    estCargadasDe.current = null;
+    setCargandoSes(true);
+    try {
+      const ses = await cargarSesiones(id);
+      if (token !== cargaActual.current) return; // otra selección llegó primero
+      setSesiones(ses);
+    } finally {
+      if (token === cargaActual.current) setCargandoSes(false);
+    }
+  }
+
+  /** Carga (o recarga) la lista de estudiantes del grupo. */
+  async function cargarListaEstudiantes(id: number) {
+    const token = ++cargaEst.current;
+    setCargandoEst(true);
+    try {
+      const ests = await cargarEstudiantes(id);
+      if (token !== cargaEst.current) return;
+      setEstudiantes(ests);
+      estCargadasDe.current = id;
+    } finally {
+      if (token === cargaEst.current) setCargandoEst(false);
+    }
+  }
+
+  /** Alterna el acordeón: la carga pesada ocurre solo la primera vez que se abre. */
+  function alternarEstudiantes() {
+    if (!grupo) return;
+    if (verEstudiantes) { setVerEstudiantes(false); return; }
+    setVerEstudiantes(true);
+    if (estCargadasDe.current !== grupo.id) cargarListaEstudiantes(grupo.id);
   }
 
   async function abrirModalQr() {
@@ -97,7 +151,7 @@ export default function GruposCliente({
             <button key={g.id} className="btn" style={{ display: "block", width: "100%", textAlign: "left", marginBottom: 6, borderColor: g.id === seleccion ? "var(--primario)" : undefined }}
               onClick={() => seleccionar(g.id)}>
               <strong>{g.nombre}</strong> <span className="muted">· {g.codigo}</span>
-              <div className="muted">{g.estudiantes} estudiantes · {g.sesionesCerradas} sesiones {g.sesionAbiertaId ? "· 🟢 EN VIVO" : ""}</div>
+              <div className="muted">{g.estudiantes} estudiantes · {g.sesiones} sesiones ({g.sesionesCerradas} cerradas){g.sesionAbiertaId ? " · 🟢 EN VIVO" : ""}</div>
             </button>
           ))}
           <button className="btn" style={{ width: "100%", marginTop: 6 }} onClick={async () => { setModal("singrupo"); setSinGrupoLista(await cargarSinGrupo()); }}>
@@ -145,45 +199,12 @@ export default function GruposCliente({
                 </div>
               </div>
 
-              {/* Estudiantes */}
+              {/* Sesiones — parte superior del detalle */}
               <div className="card">
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-                  <h2 style={{ margin: 0 }}>Estudiantes</h2>
-                  <button className="btn primary small" onClick={() => setModal("nuevo-estudiante")}>+ Agregar estudiante</button>
-                </div>
-                <p className="muted" style={{ marginTop: 6, marginBottom: 10 }}>
-                  ℹ️ Los estudiantes provienen de la lista oficial, del alta manual o de su registro propio. Podés agregarlos y editarlos directamente (✏).
-                </p>
-                {estudiantes.length === 0 ? (
-                  <p className="vacio">Sin estudiantes todavía. Se cargan con la importación de la lista oficial (Sistema) o cuando se registran por su cuenta.</p>
-                ) : (
-                  <table className="tabla">
-                    <thead><tr><th>Estudiante</th><th>Cédula</th><th>Carrera</th><th>Origen</th><th>% Asistencia</th><th>Examen final</th><th>Acciones</th></tr></thead>
-                    <tbody>
-                      {estudiantes.map(e => (
-                        <tr key={e.id}>
-                          <td><strong>{e.nombre}</strong><div className="muted">{e.correo || e.telefono || ""}</div></td>
-                          <td>{e.cedula}</td>
-                          <td>{e.carrera || "—"}</td>
-                          <td>{e.origen === "Excel" ? <span className="chip info">Lista oficial</span> : <span className="chip">Autoregistro</span>}</td>
-                          <td><div className="pct"><div className="bar"><div className={`fill ${e.porcentaje >= 80 ? "ok" : "warn"}`} style={{ width: `${Math.min(e.porcentaje, 100)}%` }} /></div><span>{e.porcentaje}%</span></div>
-                            <div className="muted">{e.asistencias} de {e.totalSesiones} sesiones</div></td>
-                          <td>{e.totalSesiones === 0 ? <span className="chip">Sin sesiones</span> : e.elegible ? <span className="chip ok">✓ Habilitado</span> : <span className="chip err">✗ No habilitado</span>}</td>
-                          <td className="acciones-tabla">
-                            <button className="btn small" title="Editar datos del estudiante"
-                              onClick={() => { setEditarE(e); setModal("editar-estudiante"); }}>✏</button>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                )}
-              </div>
-
-              {/* Sesiones */}
-              <div className="card">
-                <h2>Sesiones</h2>
-                {sesiones.length === 0 ? (
+                <h2>Sesiones {!cargandoSes && sesiones.length > 0 && <span className="chip info">{sesiones.length} en total</span>}</h2>
+                {cargandoSes ? (
+                  <p className="cargando"><span className="spinner" /> Cargando sesiones…</p>
+                ) : sesiones.length === 0 ? (
                   <p className="vacio">Sin sesiones aún. Abre la primera con «Abrir sesión ahora» o programa una.</p>
                 ) : (
                   <table className="tabla">
@@ -192,7 +213,7 @@ export default function GruposCliente({
                       {sesiones.map(s => (
                         <tr key={s.id}>
                           <td><b>{String(s.numero).padStart(2, "0")}</b></td>
-                          <td>{fmt(s.inicio)}</td>
+                          <td>{fmt(s.inicio)}{esHoy(s.inicio) && <> <span className="chip ok">HOY</span></>}</td>
                           <td>{s.tema || "—"}{s.enlace_virtual && <> <a href={s.enlace_virtual} target="_blank" rel="noreferrer" title={s.enlace_virtual}>🎥</a></>}</td>
                           <td><span className="chip codigo">{s.codigo}</span></td>
                           <td><b>{s.presentes}</b> / {totalEst}</td>
@@ -217,6 +238,51 @@ export default function GruposCliente({
                       ))}
                     </tbody>
                   </table>
+                )}
+              </div>
+
+              {/* Estudiantes — acordeón minimizado: la lista se carga solo al abrir */}
+              <div className="card">
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+                  <button className="btn" style={{ fontWeight: 700 }} onClick={alternarEstudiantes}>
+                    {verEstudiantes ? "▾" : "▸"} Estudiantes ({totalEst})
+                  </button>
+                  {verEstudiantes && (
+                    <button className="btn primary small" onClick={() => setModal("nuevo-estudiante")}>+ Agregar estudiante</button>
+                  )}
+                </div>
+                {verEstudiantes && (
+                  <>
+                    <p className="muted" style={{ marginTop: 6, marginBottom: 10 }}>
+                      ℹ️ Los estudiantes provienen de la lista oficial, del alta manual o de su registro propio. Podés agregarlos y editarlos directamente (✏).
+                    </p>
+                    {cargandoEst ? (
+                      <p className="cargando"><span className="spinner" /> Cargando estudiantes…</p>
+                    ) : estudiantes.length === 0 ? (
+                      <p className="vacio">Sin estudiantes todavía. Se cargan con la importación de la lista oficial (Sistema) o cuando se registran por su cuenta.</p>
+                    ) : (
+                      <table className="tabla">
+                        <thead><tr><th>Estudiante</th><th>Cédula</th><th>Carrera</th><th>Origen</th><th>% Asistencia</th><th>Examen final</th><th>Acciones</th></tr></thead>
+                        <tbody>
+                          {estudiantes.map(e => (
+                            <tr key={e.id}>
+                              <td><strong>{e.nombre}</strong><div className="muted">{e.correo || e.telefono || ""}</div></td>
+                              <td>{e.cedula}</td>
+                              <td>{e.carrera || "—"}</td>
+                              <td>{e.origen === "Excel" ? <span className="chip info">Lista oficial</span> : <span className="chip">Autoregistro</span>}</td>
+                              <td><div className="pct"><div className="bar"><div className={`fill ${e.porcentaje >= 80 ? "ok" : "warn"}`} style={{ width: `${Math.min(e.porcentaje, 100)}%` }} /></div><span>{e.porcentaje}%</span></div>
+                                <div className="muted">{e.asistencias} de {e.totalSesiones} sesiones</div></td>
+                              <td>{e.totalSesiones === 0 ? <span className="chip">Sin sesiones</span> : e.elegible ? <span className="chip ok">✓ Habilitado</span> : <span className="chip err">✗ No habilitado</span>}</td>
+                              <td className="acciones-tabla">
+                                <button className="btn small" title="Editar datos del estudiante"
+                                  onClick={() => { setEditarE(e); setModal("editar-estudiante"); }}>✏</button>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    )}
+                  </>
                 )}
               </div>
             </>
@@ -295,7 +361,7 @@ export default function GruposCliente({
             fd.set("grupoId", String(grupo.id));
             if (manejar(await accionCrearEstudiante(fd))) {
               setModal(null);
-              setEstudiantes(await cargarEstudiantes(grupo.id));
+              cargarListaEstudiantes(grupo.id);
             }
           }}>
             <div className="fila-campos">
@@ -326,7 +392,7 @@ export default function GruposCliente({
             fd.set("id", String(editarE.id));
             if (manejar(await accionEditarEstudiante(fd))) {
               setModal(null);
-              setEstudiantes(await cargarEstudiantes(grupo.id));
+              cargarListaEstudiantes(grupo.id);
             }
           }}>
             <div className="fila-campos">

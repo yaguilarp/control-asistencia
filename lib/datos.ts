@@ -831,7 +831,7 @@ export async function panelDe(estudianteId: number) {
     const hasta = utcDesdeHoraLocal(`${claveManana}T00:00`, zona);
     const { data: sh } = await sb.from("sesion_clase").select("*").eq("grupo_id", e.grupo_id)
       .neq("estado", "Cancelada").gte("inicio", desde.toISOString()).lt("inicio", hasta.toISOString())
-      .order("inicio", { ascending: false }).maybeSingle();
+      .order("inicio", { ascending: false }).limit(1).maybeSingle();
     if (sh) {
       const { data: reg } = await sb.from("asistencia").select("estado, fecha_registro").eq("sesion_id", sh.id).eq("estudiante_id", estudianteId).maybeSingle();
       const enVentana = (sh.estado === "Abierta" || sh.estado === "Programada")

@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { estudianteSesionActual, panelDe, politica, registrarIngresoComoAsistencia } from "@/lib/datos";
+import { estudianteSesionActual, panelDe, parametros, politica, registrarIngresoComoAsistencia } from "@/lib/datos";
 import BotonMarcarAuth from "./BotonMarcarAuth";
 import BotonRefrescar from "./BotonRefrescar";
 
@@ -7,7 +7,6 @@ export const dynamic = "force-dynamic";
 
 const MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
 const fmtFecha = (iso: string) => new Date(iso).toLocaleDateString("es", { day: "2-digit", month: "2-digit", year: "numeric" });
-const fmtHora = (iso: string) => new Date(iso).toLocaleTimeString("es", { hour: "2-digit", minute: "2-digit" });
 /** Formatea una fecha pura YYYY-MM-DD sin pasar por Date (evita desfase UTC). */
 const fmtFechaPura = (f: string) => `${f.slice(8, 10)}/${f.slice(5, 7)}/${f.slice(0, 4)}`;
 
@@ -21,6 +20,11 @@ export default async function PortalEstudiante() {
 
   const panel = await panelDe(ficha.id);
   const { anticipacion } = await politica();
+  const { zona_horaria } = await parametros();
+  const zona = zona_horaria || "America/La_Paz";
+  // Las horas se muestran en la zona del instituto, no en la del servidor
+  // (Vercel ejecuta en UTC y desfazaría las horas visibles).
+  const fmtHoraInst = (iso: string) => new Date(iso).toLocaleTimeString("es", { hour: "2-digit", minute: "2-digit", timeZone: zona });
   const { datos, historial, simulacion, hoy, calendario, proxima } = panel as unknown as {
     datos: { nombre: string; cedula: string; grupo: string; grupoId: number | null; token: string };
     historial: { asistencias: number; inasistencias: number; totalSesiones: number; porcentaje: number; elegible: boolean; sesiones: { id: number; fecha: string; tema: string | null; estado: string; porcentajeAcumulado: number }[] };
@@ -57,7 +61,7 @@ export default async function PortalEstudiante() {
             {hoy.cerrada ? (
               <>✔️ Tu asistencia a la clase de hoy ya se registró <span className="chip ok">{hoy.estado === "Tardanza" ? "Tardanza" : "Presente"}</span></>
             ) : (
-              <>✔️ Estás presente en la clase programada de hoy{hoy.inicio ? <> · comienza a las {fmtHora(hoy.inicio)}</> : null} <span className="chip ok">{hoy.estado === "Tardanza" ? "Tardanza" : "Presente"}</span></>
+              <>✔️ Estás presente en la clase programada de hoy{hoy.inicio ? <> · comienza a las {fmtHoraInst(hoy.inicio)}</> : null} <span className="chip ok">{hoy.estado === "Tardanza" ? "Tardanza" : "Presente"}</span></>
             )}
             <BotonRefrescar />
           </div>
@@ -70,7 +74,7 @@ export default async function PortalEstudiante() {
         ) : hoy.cerrada ? (
           <div className="hoy cerrada">⛔ El tiempo programado para la clase de hoy ya finalizó</div>
         ) : hoy.inicio ? (
-          <div className="hoy neutra">⏰ La clase de hoy comienza a las {fmtHora(hoy.inicio)}</div>
+          <div className="hoy neutra">⏰ La clase de hoy comienza a las {fmtHoraInst(hoy.inicio)}</div>
         ) : (
           <div className="hoy neutra">Hoy no hay clase programada</div>
         )}
@@ -114,7 +118,7 @@ export default async function PortalEstudiante() {
           <p style={{ margin: 0, fontWeight: 700 }}>📅 Próxima clase programada</p>
           <p style={{ margin: "6px 0 0" }}>
             Clase N.º {String(proxima.numero).padStart(2, "0")}{proxima.tema ? ` · ${proxima.tema}` : ""} —{" "}
-            {new Date(proxima.inicio).toLocaleString("es", { weekday: "long", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}
+            {new Date(proxima.inicio).toLocaleString("es", { weekday: "long", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", timeZone: zona })}
           </p>
           {proxima.enlaceVirtual && (
             <p style={{ margin: "6px 0 0" }}>

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
-import { reporteGrupo, historialEstudiante } from "@/lib/datos";
+import { reporteGrupo, historialEstudiante, politica } from "@/lib/datos";
+import { fechaHoraLocal, horaLocal } from "@/lib/tiempo";
 
 function celda(v: unknown) {
   const s = String(v ?? "");
@@ -30,14 +31,15 @@ export async function POST(req: Request) {
   const { estudianteId } = await req.json();
   const h = await historialEstudiante(Number(estudianteId));
   if ("error" in h) return NextResponse.json(h, { status: 404 });
+  const { zona } = await politica();
   const filas = [
     ["Estudiante", h.nombre], ["Cédula", h.cedula], ["Grupo", h.grupo],
     ["Porcentaje actual", `${h.porcentaje}%`], ["Habilitado examen (>=80%)", h.totalSesiones > 0 && h.elegible ? "SÍ" : "NO"],
     ["", ""], ["Fecha", "Tema", "Estado", "Hora", "% acumulado"],
     ...h.sesiones.map(f => [
-      new Date(f.fecha).toLocaleString("es"), f.tema ?? "",
+      fechaHoraLocal(f.fecha, zona), f.tema ?? "",
       f.estado === "P" ? "Presente" : "Ausente",
-      f.hora ? new Date(f.hora).toLocaleTimeString("es") : "",
+      f.hora ? horaLocal(f.hora, zona) : "",
       `${f.porcentajeAcumulado}%`,
     ]),
   ];

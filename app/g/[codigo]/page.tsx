@@ -1,5 +1,6 @@
 import { supabaseServer as sb } from "@/lib/supabase";
-import { estudianteSesionActual, nombreCompleto, sesionVigente, politica } from "@/lib/datos";
+import { estudianteSesionActual, nombreCompleto, parametros, sesionVigente, politica } from "@/lib/datos";
+import { fechaHoraLocal, horaLocal } from "@/lib/tiempo";
 import CheckinClient from "@/components/CheckinClient";
 
 export const dynamic = "force-dynamic";
@@ -24,7 +25,7 @@ export default async function PaginaQrGrupo({ params }: { params: Promise<{ codi
     );
   }
 
-  const { anticipacion } = await politica();
+  const { anticipacion, zona } = await politica();
   const ahora = Date.now();
 
   // Sesión vigente: Abierta del docente o Programada dentro de la ventana
@@ -35,7 +36,7 @@ export default async function PaginaQrGrupo({ params }: { params: Promise<{ codi
   const { data: proximaData } = await sb.from("sesion_clase").select("numero, tema, inicio").eq("grupo_id", grupo.id).eq("estado", "Programada")
     .order("inicio").limit(1).maybeSingle();
   const proxima = proximaData
-    ? `Clase N.º ${String(proximaData.numero).padStart(2, "0")}${proximaData.tema ? " · " + proximaData.tema : ""} — ${new Date(proximaData.inicio).toLocaleString("es", { weekday: "long", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}`
+    ? `Clase N.º ${String(proximaData.numero).padStart(2, "0")}${proximaData.tema ? " · " + proximaData.tema : ""} — ${new Date(proximaData.inicio).toLocaleString("es", { weekday: "long", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", timeZone: zona })}`
     : null;
 
   if (!vigente) {
@@ -67,7 +68,7 @@ export default async function PaginaQrGrupo({ params }: { params: Promise<{ codi
       {new Date(vigente.inicio).getTime() > ahora && (
         <div className="card centro" style={{ border: "2px solid var(--primario)", marginTop: 0 }}>
           <p style={{ margin: 0, fontWeight: 700 }}>
-            ⏱ La clase comienza a las {new Date(vigente.inicio).toLocaleTimeString("es", { hour: "2-digit", minute: "2-digit" })}
+            ⏱ La clase comienza a las {horaLocal(vigente.inicio, zona)}
           </p>
           <p className="muted" style={{ margin: "4px 0 0" }}>
             El registro está habilitado {anticipacion} minutos antes de la hora programada.
@@ -83,6 +84,7 @@ export default async function PaginaQrGrupo({ params }: { params: Promise<{ codi
         inicio={vigente.inicio}
         abierto={dentroVentana}
         proxima={null}
+        zona={zona}
         autenticado={ficha ? { nombre: nombreCompleto(ficha) } : undefined}
       />
     </div>

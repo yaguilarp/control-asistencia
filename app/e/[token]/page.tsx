@@ -1,12 +1,11 @@
-import { panelPorToken } from "@/lib/datos";
+import { parametros, panelPorToken } from "@/lib/datos";
+import { fechaLocal, horaLocal } from "@/lib/tiempo";
 import BotonMarcar from "./BotonMarcar";
 
 export const dynamic = "force-dynamic";
 
 const MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
 const NOMBRE_ESTADO = { P: "Presente", A: "Ausente" };
-const fmtFecha = (iso: string) => new Date(iso).toLocaleDateString("es", { day: "2-digit", month: "2-digit", year: "numeric" });
-const fmtHora = (iso: string) => new Date(iso).toLocaleTimeString("es", { hour: "2-digit", minute: "2-digit" });
 
 export default async function PortalEstudiante({ params }: { params: Promise<{ token: string }> }) {
   const { token } = await params;
@@ -32,6 +31,9 @@ export default async function PortalEstudiante({ params }: { params: Promise<{ t
     calendario: { inicio: string; fin: string; examen1: string; examen2: string; clasesRealizadas: number; dias: { fecha: string; pasado: boolean; esHoy: boolean; finDe: boolean; fuera: boolean; examen: string | null; estado: string | null }[] };
   };
 
+  const { zona_horaria } = await parametros();
+  const zona = zona_horaria || "America/La_Paz";
+
   const pct = historial.porcentaje;
   const mesDe = {};
   const meses: Record<string, typeof calendario.dias> = {};
@@ -53,7 +55,7 @@ export default async function PortalEstudiante({ params }: { params: Promise<{ t
         ) : hoy.cerrada ? (
           <div className="hoy cerrada">⛔ El tiempo programado para la clase de hoy ya finalizó</div>
         ) : hoy.inicio ? (
-          <div className="hoy neutra">⏰ La clase de hoy comienza a las {fmtHora(hoy.inicio)}</div>
+          <div className="hoy neutra">⏰ La clase de hoy comienza a las {horaLocal(hoy.inicio, zona)}</div>
         ) : (
           <div className="hoy neutra">Hoy no hay clase programada</div>
         )}
@@ -112,8 +114,8 @@ export default async function PortalEstudiante({ params }: { params: Promise<{ t
           <span className="cal-dia e-hoy"> </span> Hoy
         </div>
         <p className="muted" style={{ marginTop: 10, fontSize: 11.5 }}>
-          Clases de lunes a viernes del {fmtFecha(calendario.inicio)} al {fmtFecha(calendario.fin)} ·
-          {" "}★ 1er examen: {fmtFecha(calendario.examen1)} · 2da evaluación: {fmtFecha(calendario.examen2)}
+          Clases de lunes a viernes del {fechaLocal(calendario.inicio)} al {fechaLocal(calendario.fin)} ·
+          {" "}★ 1er examen: {fechaLocal(calendario.examen1)} · 2da evaluación: {fechaLocal(calendario.examen2)}
         </p>
       </div>
 
@@ -127,7 +129,7 @@ export default async function PortalEstudiante({ params }: { params: Promise<{ t
             <tbody>
               {historial.sesiones.map(f => (
                 <tr key={f.id}>
-                  <td>{fmtFecha(f.fecha)}</td>
+                  <td>{fechaLocal(f.fecha)}</td>
                   <td>{f.tema || "—"}</td>
                   <td>{f.estado === "P" ? <span className="chip ok">P</span> : <span className="chip err">A</span>}</td>
                   <td><b>{f.porcentajeAcumulado}%</b></td>

@@ -5,6 +5,7 @@ import Link from "next/link";
 import QRCode from "qrcode";
 import { useRouter } from "next/navigation";
 import { accionCerrarSesion } from "@/lib/acciones";
+import { fechaHoraLocal, horaLocal, ZONA_INSTITUTO } from "@/lib/tiempo";
 
 type Detalle = {
   id: number; grupo_id: number; grupo: string; grupoCodigo: string; numero: number; codigo: string; tema: string | null;
@@ -14,11 +15,12 @@ type Detalle = {
 };
 
 export default function EnVivoCliente({
-  abiertas, detalles, seleccionada: inicial,
+  abiertas, detalles, seleccionada: inicial, zona = ZONA_INSTITUTO,
 }: {
   abiertas: { id: number; codigo: string; numero: number; grupo: string; tema: string | null; inicio: string }[];
   detalles: Record<number, Detalle | null>;
   seleccionada: number | null;
+  zona?: string;
 }) {
   const router = useRouter();
   const [id, setId] = useState<number | null>(inicial);
@@ -74,7 +76,7 @@ export default function EnVivoCliente({
           <div className="card" style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: 10 }}>
             <div>
               <h1 style={{ fontSize: 19 }}>{s.grupo}</h1>
-              <p className="muted">Clase N.º {String(s.numero).padStart(2, "0")} · {s.tema || "Sin tema"} · {new Date(s.inicio).toLocaleString("es")}</p>
+              <p className="muted">Clase N.º {String(s.numero).padStart(2, "0")} · {s.tema || "Sin tema"} · {fechaHoraLocal(s.inicio, zona)}</p>
               <p className="muted">Código: <span className="chip codigo">{s.codigo}</span></p>
             </div>
             <div style={{ textAlign: "right" }}>
@@ -101,7 +103,7 @@ export default function EnVivoCliente({
               <h2>✅ Registros en vivo ({s.presentes.length} / {s.totalEstudiantes})</h2>
               <ul className="feed">
                 {s.presentes.map(p => (
-                  <li key={p.estudiante_id}>✅ <b>{p.nombre}</b> <span className="muted">{new Date(p.fecha).toLocaleTimeString("es")}</span></li>
+                  <li key={p.estudiante_id}>✅ <b>{p.nombre}</b> <span className="muted">{horaLocal(p.fecha, zona)}</span></li>
                 ))}
                 {s.presentes.length === 0 && <li className="muted">Esperando el primer registro…</li>}
               </ul>

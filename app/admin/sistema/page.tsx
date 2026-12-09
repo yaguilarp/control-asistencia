@@ -1,4 +1,5 @@
 import { listarParametros, listarAuditoria } from "@/lib/datos";
+import { fechaHoraLocal } from "@/lib/tiempo";
 import FormularioParametros from "./FormularioParametros";
 import FormularioImportar from "./FormularioImportar";
 
@@ -7,6 +8,7 @@ export const dynamic = "force-dynamic";
 export default async function PaginaSistema() {
   const params = await listarParametros();
   const auditoria = await listarAuditoria();
+  const zona = params.find(p => p.clave === "zona_horaria")?.valor || "America/La_Paz";
   return (
     <>
       <div className="grid2">
@@ -47,7 +49,7 @@ export default async function PaginaSistema() {
             <tbody>
               {auditoria.map(a => (
                 <tr key={a.id}>
-                  <td>{new Date(a.fecha).toLocaleString("es")}</td>
+                  <td>{fechaHoraLocal(a.fecha, zona)}</td>
                   <td><span className="chip info">{a.accion}</span></td>
                   <td>{a.detalle}</td>
                   <td className="muted">{a.usuario}</td>

@@ -1,4 +1,5 @@
-import { listarGrupos, reporteGrupo, historialEstudiante, simulacion, matrizAsistencia } from "@/lib/datos";
+import { listarGrupos, reporteGrupo, historialEstudiante, simulacion, matrizAsistencia, parametros } from "@/lib/datos";
+import { fechaHoraLocal } from "@/lib/tiempo";
 import Grafica from "./Grafica";
 import SelectorGrupo from "./SelectorGrupo";
 import Link from "next/link";
@@ -10,6 +11,7 @@ export default async function PaginaReportes({
 }: { searchParams: Promise<{ grupoId?: string; estudianteId?: string }> }) {
   const { grupoId: gp, estudianteId: ep } = await searchParams;
   const grupos = await listarGrupos();
+  const { zona_horaria } = await parametros();
   if (!grupos.length) {
     return <div className="card vacio">Sin grupos. Crea uno en la pestaña Grupos.</div>;
   }
@@ -147,7 +149,7 @@ export default async function PaginaReportes({
             <tbody>
               {h.sesiones.map(f => (
                 <tr key={f.id}>
-                  <td>{new Date(f.fecha).toLocaleString("es")}</td>
+                  <td>{fechaHoraLocal(f.fecha, zona_horaria || "America/La_Paz")}</td>
                   <td>{f.tema || "—"}</td>
                   <td>{f.estado === "P" ? <span className="chip ok">Presente</span> : <span className="chip err">Ausente</span>}</td>
                   <td><b>{f.porcentajeAcumulado}%</b></td>

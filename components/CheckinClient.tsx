@@ -2,6 +2,7 @@
 
 import { useActionState } from "react";
 import { accionRegistrarAsistencia, accionRegistrarAsistenciaAuth } from "@/lib/acciones";
+import { fechaHoraLocal, horaLocal, ZONA_INSTITUTO } from "@/lib/tiempo";
 
 type Resultado = {
   error?: string;
@@ -16,7 +17,7 @@ type Resultado = {
 };
 
 export default function CheckinClient({
-  modo, codigo, grupo, numero, tema, inicio, abierto, proxima, autenticado,
+  modo, codigo, grupo, numero, tema, inicio, abierto, proxima, autenticado, zona = ZONA_INSTITUTO,
 }: {
   modo: "sesion" | "grupo";
   codigo: string;
@@ -27,6 +28,7 @@ export default function CheckinClient({
   abierto: boolean;
   proxima?: string | null;
   autenticado?: { nombre: string };
+  zona?: string;
 }) {
   const [resultado, accion, pendiente] = useActionState<Resultado, FormData>(
     autenticado ? accionRegistrarAsistenciaAuth : accionRegistrarAsistencia, {});
@@ -48,7 +50,7 @@ export default function CheckinClient({
         <p className="muted centro">
           {grupo}{numero ? ` · Clase N.º ${String(numero).padStart(2, "0")}` : ""}
           {tema ? ` · ${tema}` : ""}
-          {inicio ? ` · ${new Date(inicio).toLocaleString("es", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}` : ""}
+          {inicio ? ` · ${fechaHoraLocal(inicio, zona)}` : ""}
         </p>
         <form action={accion}>
           <input type="hidden" name={modo === "grupo" ? "codigoGrupo" : "codigo"} value={codigo} />
@@ -97,7 +99,7 @@ export default function CheckinClient({
           <h1 style={{ fontSize: 20 }}>¡Asistencia registrada!</h1>
           <p className="muted">
             <b>{resultado.estudiante}</b> · {grupo} · {resultado.sesion}<br />
-            {resultado.hora ? new Date(resultado.hora).toLocaleTimeString("es") : ""} · Asistencia acumulada: <b>{resultado.asistenciasAcumuladas}</b>
+            {resultado.hora ? horaLocal(resultado.hora, zona) : ""} · Asistencia acumulada: <b>{resultado.asistenciasAcumuladas}</b>
           </p>
           <p><span className="chip ok">{resultado.estado === "Tardanza" ? "Tardanza" : "Presente"}</span></p>
           <div className="progreso">

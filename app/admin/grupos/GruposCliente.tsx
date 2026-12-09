@@ -10,22 +10,23 @@ import {
   accionCrearEstudiante, accionCrearGrupo, accionEditarEstudiante, accionEditarGrupo,
   accionEliminarGrupo, accionProgramarSesion,
 } from "@/lib/acciones";
+import { fechaHoraLocal, ZONA_INSTITUTO } from "@/lib/tiempo";
 
 type GrupoConConteo = Grupo & { estudiantes: number; sesiones: number; sesionesCerradas: number; sesionAbiertaId: number | null };
 type EstudianteFila = { id: number; nombre: string; nombres: string; cedula: string; porcentaje: number; totalSesiones: number; asistencias: number; elegible: boolean; correo: string | null; telefono: string | null; carrera: string | null; origen: string; apellido_paterno: string; apellido_materno: string | null; grupo_id: number | null };
 type SesionFila = { id: number; numero: number; codigo: string; tema: string | null; inicio: string; estado: string; presentes: number; enlace_virtual: string | null };
 type SinGrupo = { id: number; nombre: string; cedula: string };
 
-const fmt = (iso: string) => new Date(iso).toLocaleString("es", { day: "2-digit", month: "2-digit", year: "2-digit", hour: "2-digit", minute: "2-digit" });
-
 export default function GruposCliente({
-  grupos, cargarEstudiantes, cargarSesiones, cargarSinGrupo,
+  grupos, cargarEstudiantes, cargarSesiones, cargarSinGrupo, zona = ZONA_INSTITUTO,
 }: {
   grupos: GrupoConConteo[];
   cargarEstudiantes: (grupoId: number) => Promise<EstudianteFila[]>;
   cargarSesiones: (grupoId: number) => Promise<SesionFila[]>;
   cargarSinGrupo: () => Promise<SinGrupo[]>;
+  zona?: string;
 }) {
+  const fmt = (iso: string) => fechaHoraLocal(iso, zona);
   const [seleccion, setSeleccion] = useState<number | null>(grupos[0]?.id ?? null);
   const [estudiantes, setEstudiantes] = useState<EstudianteFila[]>([]);
   const [sesiones, setSesiones] = useState<SesionFila[]>([]);

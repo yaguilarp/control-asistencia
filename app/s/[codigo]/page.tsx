@@ -1,5 +1,6 @@
 import { supabaseServer as sb } from "@/lib/supabase";
 import { estudianteSesionActual, nombreCompleto, politica } from "@/lib/datos";
+import { fechaHoraLocal, horaLocal } from "@/lib/tiempo";
 import CheckinClient from "@/components/CheckinClient";
 
 export const dynamic = "force-dynamic";
@@ -25,7 +26,7 @@ export default async function PaginaCheckin({ params }: { params: Promise<{ codi
     );
   }
 
-  const { anticipacion } = await politica();
+  const { anticipacion, zona } = await politica();
   const ahora = Date.now();
   const inicioMs = new Date(s.inicio).getTime();
   const cierreMs = s.cierre_previsto ? new Date(s.cierre_previsto).getTime() : Infinity;
@@ -38,7 +39,7 @@ export default async function PaginaCheckin({ params }: { params: Promise<{ codi
       <div className="contenedor">
         <div className="card centro">
           <h1>⏰ Clase aún no iniciada</h1>
-          <p className="muted">Comienza el {new Date(s.inicio).toLocaleString("es")} — el registro se habilita {anticipacion} minutos antes.</p>
+          <p className="muted">Comienza el {fechaHoraLocal(s.inicio, zona)} — el registro se habilita {anticipacion} minutos antes.</p>
         </div>
       </div>
     );
@@ -62,14 +63,14 @@ export default async function PaginaCheckin({ params }: { params: Promise<{ codi
         <p className="chip codigo">{s.codigo}</p>
         {new Date(s.inicio).getTime() > ahora && (
           <p className="muted" style={{ fontWeight: 700 }}>
-            ⏱ La clase comienza a las {new Date(s.inicio).toLocaleTimeString("es", { hour: "2-digit", minute: "2-digit" })} — el registro ya está habilitado
+            ⏱ La clase comienza a las {horaLocal(s.inicio, zona)} — el registro ya está habilitado
           </p>
         )}
         {s.cierre_previsto && (
-          <p className="muted">⏱ La ventana de registro cierra a las {new Date(s.cierre_previsto).toLocaleTimeString("es", { hour: "2-digit", minute: "2-digit" })}</p>
+          <p className="muted">⏱ La ventana de registro cierra a las {horaLocal(s.cierre_previsto, zona)}</p>
         )}
       </div>
-      <CheckinClient modo="sesion" codigo={s.codigo} grupo={grupo} numero={s.numero} tema={s.tema} inicio={s.inicio} abierto={dentroVentana} autenticado={ficha ? { nombre: nombreCompleto(ficha) } : undefined} />
+      <CheckinClient modo="sesion" codigo={s.codigo} grupo={grupo} numero={s.numero} tema={s.tema} inicio={s.inicio} abierto={dentroVentana} zona={zona} autenticado={ficha ? { nombre: nombreCompleto(ficha) } : undefined} />
     </div>
   );
 }

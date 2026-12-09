@@ -60,6 +60,7 @@ export async function politica() {
     examen1: p.Examen1Fecha ?? "2026-12-18",
     examen2: p.Examen2Fecha ?? "2027-01-20",
     anticipacion: num(p.MinAnticipacion, 20),
+    zona: p.zona_horaria || "America/La_Paz",
   };
 }
 
@@ -429,12 +430,12 @@ export async function sesionVigente(grupoId: number): Promise<Sesion | null> {
   }) ?? null;
 }
 
-function validarVentana(s: Sesion, anticipacion = 20) {
+function validarVentana(s: Sesion, anticipacion = 20, zona = "America/La_Paz") {
   const ahora = Date.now();
   const inicioMs = new Date(s.inicio).getTime() - anticipacion * 60000;
   if (ahora < inicioMs) {
     const faltan = Math.ceil((inicioMs - ahora) / 60000);
-    return error(`La clase aún no comienza (inicio programado: ${new Date(s.inicio).toLocaleString("es")}). El registro se habilita ${anticipacion} minutos antes.`, 410);
+    return error(`La clase aún no comienza (inicio programado: ${new Date(s.inicio).toLocaleString("es", { timeZone: zona })}). El registro se habilita ${anticipacion} minutos antes.`, 410);
   }
   if (s.cierre_previsto && ahora > new Date(s.cierre_previsto).getTime())
     return error("El tiempo programado para la clase ya finalizó", 410);
@@ -458,7 +459,7 @@ export async function marcarAsistencia(p: { codigoGrupo?: string; codigo?: strin
 
   if (sesion.estado !== "Abierta" && sesion.estado !== "Programada") return error("La sesión de clase no está abierta", 410);
   const pol = await politica();
-  const v = validarVentana(sesion, pol.anticipacion);
+  const v = validarVentana(sesion, pol.anticipacion, pol.zona);
   if (v) return v;
 
   // Apertura automática: la primera asistencia dentro de la ventana abre la sesión

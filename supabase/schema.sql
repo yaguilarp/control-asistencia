@@ -79,7 +79,8 @@ insert into parametro (clave, valor, descripcion) values
   ('PeriodoInicio', '2026-11-09', 'Inicio del periodo de clases (lunes a viernes)'),
   ('PeriodoFin', '2027-01-20', 'Fin del periodo de clases'),
   ('Examen1Fecha', '2026-12-18', 'Fecha del 1er examen de evaluación'),
-  ('Examen2Fecha', '2027-01-20', 'Fecha de la 2da evaluación')
+  ('Examen2Fecha', '2027-01-20', 'Fecha de la 2da evaluación'),
+  ('MinAnticipacion', '20', 'Minutos antes de la hora programada en que se habilita el registro de asistencia (y el enlace de la clase virtual)')
 on conflict (clave) do nothing;
 
 -- ── AUDITORIA (modificaciones manuales y operaciones sensibles) ─

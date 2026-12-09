@@ -64,7 +64,7 @@ export default async function PortalEstudiante() {
           <div className="hoy neutra">Hoy no hay clase programada</div>
         )}
 
-        {hoy.inicio && hoy.enlaceVirtual && !hoy.registrada && (
+        {hoy.sesionAbierta && hoy.enlaceVirtual && !hoy.registrada && (
           <a
             className="btn primary"
             href={hoy.enlaceVirtual}
@@ -75,7 +75,7 @@ export default async function PortalEstudiante() {
             🎥 Unirse a la clase virtual
           </a>
         )}
-        {hoy.inicio && hoy.enlaceVirtual && hoy.registrada && (
+        {hoy.sesionAbierta && hoy.enlaceVirtual && hoy.registrada && (
           <a className="muted" href={hoy.enlaceVirtual} target="_blank" rel="noreferrer" style={{ display: "inline-block", marginTop: 8, fontSize: 12.5 }}>
             🎥 Enlace de la clase virtual
           </a>

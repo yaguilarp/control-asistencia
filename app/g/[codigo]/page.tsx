@@ -1,5 +1,5 @@
 import { supabaseServer as sb } from "@/lib/supabase";
-import { estudianteSesionActual, nombreCompleto } from "@/lib/datos";
+import { estudianteSesionActual, nombreCompleto, sesionVigente, politica } from "@/lib/datos";
 import CheckinClient from "@/components/CheckinClient";
 
 export const dynamic = "force-dynamic";
@@ -24,15 +24,21 @@ export default async function PaginaQrGrupo({ params }: { params: Promise<{ codi
     );
   }
 
-  const { data: abierta } = await sb.from("sesion_clase").select("*").eq("grupo_id", grupo.id).eq("estado", "Abierta")
-    .order("inicio", { ascending: false }).maybeSingle();
+  const { anticipacion } = await politica();
+  const ahora = Date.now();
+
+  // Sesión vigente: Abierta del docente o Programada dentro de la ventana
+  // (desde N minutos antes de la hora programada hasta el cierre).
+  const vigente = await sesionVigente(grupo.id);
+
+  // Próxima clase programada (para informar cuando no hay registro abierto)
   const { data: proximaData } = await sb.from("sesion_clase").select("numero, tema, inicio").eq("grupo_id", grupo.id).eq("estado", "Programada")
     .order("inicio").limit(1).maybeSingle();
   const proxima = proximaData
     ? `Clase N.º ${String(proximaData.numero).padStart(2, "0")}${proximaData.tema ? " · " + proximaData.tema : ""} — ${new Date(proximaData.inicio).toLocaleString("es", { weekday: "long", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}`
     : null;
 
-  if (!abierta) {
+  if (!vigente) {
     return (
       <div className="contenedor">
         <div className="card centro">
@@ -47,25 +53,24 @@ export default async function PaginaQrGrupo({ params }: { params: Promise<{ codi
           <div className="card centro" style={{ border: "2px solid var(--primario)" }}>
             <p style={{ margin: 0, fontWeight: 700 }}>📅 Próxima clase programada</p>
             <p style={{ margin: "6px 0 0" }}>{proxima}</p>
-            <p className="muted" style={{ margin: "6px 0 0" }}>El registro se habilitará automáticamente a esa fecha y hora.</p>
+            <p className="muted" style={{ margin: "6px 0 0" }}>El registro se habilita automáticamente {anticipacion} minutos antes de la hora programada.</p>
           </div>
         )}
       </div>
     );
   }
 
-  const ahora = Date.now();
-  const dentroVentana = ahora >= new Date(abierta.inicio).getTime() && (!abierta.cierre_previsto || ahora <= new Date(abierta.cierre_previsto).getTime());
+  const dentroVentana = true; // sesionVigente solo devuelve sesiones dentro de la ventana
 
   return (
     <div className="contenedor">
-      {!dentroVentana && (
-        <div className="card centro">
-          <h1>⏰ Fuera del tiempo programado</h1>
-          <p className="error-caja">
-            {ahora < new Date(abierta.inicio).getTime()
-              ? `La clase comienza a las ${new Date(abierta.inicio).toLocaleTimeString("es", { hour: "2-digit", minute: "2-digit" })}. El registro se habilita dentro del tiempo programado.`
-              : "El tiempo programado para la clase ya finalizó. No es posible registrar asistencia."}
+      {new Date(vigente.inicio).getTime() > ahora && (
+        <div className="card centro" style={{ border: "2px solid var(--primario)", marginTop: 0 }}>
+          <p style={{ margin: 0, fontWeight: 700 }}>
+            ⏱ La clase comienza a las {new Date(vigente.inicio).toLocaleTimeString("es", { hour: "2-digit", minute: "2-digit" })}
+          </p>
+          <p className="muted" style={{ margin: "4px 0 0" }}>
+            El registro está habilitado {anticipacion} minutos antes de la hora programada.
           </p>
         </div>
       )}
@@ -73,9 +78,9 @@ export default async function PaginaQrGrupo({ params }: { params: Promise<{ codi
         modo="grupo"
         codigo={grupo.codigo}
         grupo={grupo.nombre}
-        numero={abierta.numero}
-        tema={abierta.tema}
-        inicio={abierta.inicio}
+        numero={vigente.numero}
+        tema={vigente.tema}
+        inicio={vigente.inicio}
         abierto={dentroVentana}
         proxima={null}
         autenticado={ficha ? { nombre: nombreCompleto(ficha) } : undefined}

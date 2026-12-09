@@ -59,6 +59,7 @@ export async function politica() {
     periodoFin: p.PeriodoFin ?? "2027-01-20",
     examen1: p.Examen1Fecha ?? "2026-12-18",
     examen2: p.Examen2Fecha ?? "2027-01-20",
+    anticipacion: num(p.MinAnticipacion, 20),
   };
 }
 
@@ -377,17 +378,20 @@ export async function sesionesAbiertas() {
  */
 export async function registrarIngresoComoAsistencia(ficha: Estudiante) {
   if (!ficha.grupo_id) return null;
-  const { data: s } = await sb.from("sesion_clase").select("*").eq("grupo_id", ficha.grupo_id)
-    .eq("estado", "Abierta").order("inicio", { ascending: false }).limit(1).maybeSingle();
+  const s = await sesionVigente(ficha.grupo_id); // Abierta o Programada dentro de la ventana (con anticipación)
   if (!s) return null;
-  const ahora = Date.now();
-  if (ahora < new Date(s.inicio).getTime() || (s.cierre_previsto && ahora > new Date(s.cierre_previsto).getTime())) return null;
   const { data: dup } = await sb.from("asistencia").select("id").eq("sesion_id", s.id).eq("estudiante_id", ficha.id).limit(1).maybeSingle();
   if (dup) return null;
   const ahoraISO = new Date().toISOString();
   await insertar("asistencia", {
     sesion_id: s.id, estudiante_id: ficha.id, fecha_registro: ahoraISO, estado: "Presente", metodo_registro: "Ingreso",
   });
+  // Apertura automática por el primer ingreso registrado
+  if (s.estado === "Programada") {
+    await sb.from("sesion_clase").update({ estado: "Abierta" }).eq("id", s.id);
+    await auditar("SACAE-auto", "AutoApertura", `Sesión ${s.id} (Clase N.º ${String(s.numero).padStart(2, "0")}) abierta automáticamente por el primer ingreso registrado`);
+    s.estado = "Abierta";
+  }
   await auditar("SACAE-auto", "AsistenciaPorIngreso",
     `${nombreCompleto(ficha)} (${ficha.cedula}) registró asistencia por ingreso a la Clase N.º ${String(s.numero).padStart(2, "0")}`);
   return s;
@@ -397,16 +401,41 @@ async function sesionVigenteDeGrupo(codigoGrupo: string) {
   const { data: grupo } = await sb.from("grupo").select("*").eq("codigo", codigoGrupo.toUpperCase()).maybeSingle();
   if (!grupo) return { err: error("Grupo no encontrado. Verifica el código QR.", 404) };
   if (grupo.estado !== "Activo") return { err: error("El grupo está cerrado", 409) };
-  const { data: s } = await sb.from("sesion_clase").select("*").eq("grupo_id", grupo.id).eq("estado", "Abierta")
-    .order("inicio", { ascending: false }).maybeSingle();
+  const s = await sesionVigente(grupo.id);
   if (!s) return { err: error("No hay una sesión de clase abierta para este grupo en este momento", 410) };
   return { grupo, sesion: s };
 }
 
-function validarVentana(s: Sesion) {
+/** Minutos de anticipación: el registro (y el enlace virtual) se habilitan antes de la hora programada. */
+async function anticipacionMinutos(): Promise<number> {
+  const p = await parametros();
+  return num(p.MinAnticipacion, 20);
+}
+
+/**
+ * Sesión vigente del grupo: la Abierta del docente o, si no la abrió aún,
+ * una Programada cuya ventana (con anticipación) ya comenzó. Las clases
+ * pasadas de tiempo o futuras no cuentan.
+ */
+export async function sesionVigente(grupoId: number): Promise<Sesion | null> {
+  const anticipacion = await anticipacionMinutos();
   const ahora = Date.now();
-  if (ahora < new Date(s.inicio).getTime())
-    return error(`La clase aún no comienza (inicio programado: ${new Date(s.inicio).toLocaleString("es")})`, 410);
+  const { data: candidatas } = await sb.from("sesion_clase").select("*")
+    .eq("grupo_id", grupoId).in("estado", ["Abierta", "Programada"]).order("inicio");
+  return (candidatas ?? []).find(s => {
+    const inicioMs = new Date(s.inicio).getTime() - anticipacion * 60000;
+    const cierreMs = s.cierre_previsto ? new Date(s.cierre_previsto).getTime() : Infinity;
+    return ahora >= inicioMs && ahora <= cierreMs;
+  }) ?? null;
+}
+
+function validarVentana(s: Sesion, anticipacion = 20) {
+  const ahora = Date.now();
+  const inicioMs = new Date(s.inicio).getTime() - anticipacion * 60000;
+  if (ahora < inicioMs) {
+    const faltan = Math.ceil((inicioMs - ahora) / 60000);
+    return error(`La clase aún no comienza (inicio programado: ${new Date(s.inicio).toLocaleString("es")}). El registro se habilita ${anticipacion} minutos antes.`, 410);
+  }
   if (s.cierre_previsto && ahora > new Date(s.cierre_previsto).getTime())
     return error("El tiempo programado para la clase ya finalizó", 410);
   return null;
@@ -427,9 +456,17 @@ export async function marcarAsistencia(p: { codigoGrupo?: string; codigo?: strin
   }
   if (!sesion) return error("Código de sesión requerido");
 
-  if (sesion.estado !== "Abierta") return error("La sesión de clase no está abierta", 410);
-  const v = validarVentana(sesion);
+  if (sesion.estado !== "Abierta" && sesion.estado !== "Programada") return error("La sesión de clase no está abierta", 410);
+  const pol = await politica();
+  const v = validarVentana(sesion, pol.anticipacion);
   if (v) return v;
+
+  // Apertura automática: la primera asistencia dentro de la ventana abre la sesión
+  if (sesion.estado === "Programada") {
+    await sb.from("sesion_clase").update({ estado: "Abierta" }).eq("id", sesion.id);
+    await auditar("SACAE-auto", "AutoApertura", `Sesión ${sesion.id} (Clase N.º ${String(sesion.numero).padStart(2, "0")}) abierta automáticamente por el primer registro de asistencia`);
+    sesion.estado = "Abierta";
+  }
 
   let estudiante: Estudiante | null = null;
   if (p.token) {
@@ -787,7 +824,10 @@ export async function panelDe(estudianteId: number) {
       .order("inicio", { ascending: false }).maybeSingle();
     if (sh) {
       const { data: reg } = await sb.from("asistencia").select("estado, fecha_registro").eq("sesion_id", sh.id).eq("estudiante_id", estudianteId).maybeSingle();
-      const enVentana = sh.estado === "Abierta" && Date.now() >= new Date(sh.inicio).getTime() && (!sh.cierre_previsto || Date.now() <= new Date(sh.cierre_previsto).getTime());
+      const anticipacion = (await politica()).anticipacion;
+      const enVentana = (sh.estado === "Abierta" || sh.estado === "Programada")
+        && Date.now() >= new Date(sh.inicio).getTime() - anticipacion * 60000
+        && (!sh.cierre_previsto || Date.now() <= new Date(sh.cierre_previsto).getTime());
       hoy = {
         registrada: !!reg && reg.estado !== "Ausente", estado: reg?.estado ?? null, horaRegistro: reg?.fecha_registro ?? null,
         sesionAbierta: enVentana, cerrada: sh.estado === "Cerrada",
@@ -864,7 +904,7 @@ export async function listarParametros() {
 }
 export async function guardarParametros(lista: { clave: string; valor: string }[]) {
   const permitidas = new Set(["UmbralHabilitacion", "InasistenciasConsecutivasAlerta", "InasistenciasTotalesAlerta",
-    "MargenProximoLimite", "PeriodoInicio", "PeriodoFin", "Examen1Fecha", "Examen2Fecha", "autenticacion_sistema", "zona_horaria"]);
+    "MargenProximoLimite", "PeriodoInicio", "PeriodoFin", "Examen1Fecha", "Examen2Fecha", "autenticacion_sistema", "zona_horaria", "MinAnticipacion"]);
   for (const p of lista) {
     if (!permitidas.has(p.clave)) continue;
     await sb.from("parametro").update({ valor: p.valor.trim() }).eq("clave", p.clave);

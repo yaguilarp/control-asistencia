@@ -12,7 +12,8 @@ alter table sesion_clase add column if not exists enlace_virtual text;
 --                        0 = acceso directo por carnet, sin autenticación (por defecto).
 -- Si la variable no existe, el sistema funciona en modo 0 (sin autenticación).
 insert into parametro (clave, valor, descripcion) values
-  ('autenticacion_sistema', '0', 'Autenticación del sistema: 1 = requiere cuenta (Google/correo); 0 = acceso directo por carnet, sin autenticación')
+  ('autenticacion_sistema', '0', 'Autenticación del sistema: 1 = requiere cuenta (Google/correo); 0 = acceso directo por carnet, sin autenticación'),
+  ('MinAnticipacion', '20', 'Minutos antes de la hora programada en que se habilita el registro de asistencia (y el enlace de la clase virtual)')
 on conflict (clave) do nothing;
 
 -- Zona horaria para interpretar las fechas/horas programadas por el docente

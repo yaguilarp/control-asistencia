@@ -507,7 +507,7 @@ export async function cerrarSesion(id: number) {
   // Historial del grupo para rachas y porcentajes.
   const { data: sesionesValidas } = await sb.from("sesion_clase").select("id, inicio").eq("grupo_id", s.grupo_id).eq("estado", "Cerrada").order("inicio");
   const ids = (sesionesValidas ?? []).map(x => x.id);
-  const { data: filasGrupo } = await sb.from("asistencia").select("sesion_id, estudiante_id, estado").in("sesion_id", ids.length ? ids : [-1]);
+  const filasGrupo = await asistenciasDeSesiones(ids.length ? ids : [-1]);
   const porEst = new Map<number, Map<number, string>>();
   for (const f of filasGrupo ?? []) {
     if (!porEst.has(f.estudiante_id)) porEst.set(f.estudiante_id, new Map());
@@ -581,7 +581,7 @@ export async function reporteGrupo(grupoId: number) {
     .order("apellido_paterno").order("nombres");
   const { data: sesiones } = await sb.from("sesion_clase").select("*").eq("grupo_id", grupoId).eq("estado", "Cerrada").order("inicio");
   const ids = (sesiones ?? []).map(s => s.id);
-  const { data: filas } = await sb.from("asistencia").select("sesion_id, estudiante_id, estado").in("sesion_id", ids.length ? ids : [-1]);
+  const filas = await asistenciasDeSesiones(ids.length ? ids : [-1]);
 
   const porSesion = (sesiones ?? []).map(s => {
     const presentes = (filas ?? []).filter(f => f.sesion_id === s.id && COMPUTABLES.includes(f.estado)).length;
@@ -614,9 +614,9 @@ export async function historialEstudiante(estudianteId: number) {
     ? await sb.from("sesion_clase").select("*").eq("grupo_id", grupoId).eq("estado", "Cerrada").order("inicio")
     : { data: [] };
   const ids = (sesiones ?? []).map(s => s.id);
-  const { data: filas } = ids.length
-    ? await sb.from("asistencia").select("sesion_id, fecha_registro, estado").eq("estudiante_id", estudianteId).in("sesion_id", ids)
-    : { data: [] };
+  const filas = ids.length
+    ? (await asistenciasDeSesiones(ids, "sesion_id, estudiante_id, fecha_registro, estado")).filter(f => f.estudiante_id === estudianteId)
+    : [];
   const porSesion = new Map((filas ?? []).map(f => [f.sesion_id, f]));
   let acum = 0;
   const lista = (sesiones ?? []).map((s, i) => {
@@ -643,6 +643,22 @@ export async function simulacion(estudianteId: number) {
   return { mensaje: `Necesitas asistir a las próximas ${necesarias} sesión(es) consecutiva(s) para alcanzar ${umbral}% (quedarías en ${proyeccion}%).`, necesarias, pct: c.pct };
 }
 
+/**
+ * Asistencias de un conjunto de sesiones, consultadas por lotes de sesiones:
+ * el REST de Supabase corta los resultados en 1000 filas y con muchos
+ * estudiantes × muchas sesiones se pierden registros (aparecían como F).
+ */
+async function asistenciasDeSesiones<T = { sesion_id: number; estudiante_id: number; estado: string; fecha_registro?: string }>(idsSesion: number[], select = "sesion_id, estudiante_id, estado"): Promise<T[]> {
+  const filas: T[] = [];
+  for (let i = 0; i < idsSesion.length; i += 10) {
+    const lote = idsSesion.slice(i, i + 10);
+    const { data, error } = await sb.from("asistencia").select(select).in("sesion_id", lote.length ? lote : [-1]);
+    if (error) throw new Error(error.message);
+    filas.push(...((data ?? []) as T[]));
+  }
+  return filas;
+}
+
 /* ══════════════ Matriz de asistencia diaria (reportes) ══════════════ */
 /**
  * Grilla de avance diario por estudiante para un grupo:
@@ -663,12 +679,10 @@ export async function matrizAsistencia(grupoId: number) {
     .eq("grupo_id", grupoId).eq("activo", true)
     .order("apellido_paterno").order("nombres");
   const idsSesion = (sesionesRaw ?? []).map(s => s.id);
-  const { data: filas } = idsSesion.length
-    ? await sb.from("asistencia").select("sesion_id, estudiante_id, estado").in("sesion_id", idsSesion)
-    : { data: [] };
+  const filas = idsSesion.length ? await asistenciasDeSesiones(idsSesion) : [];
 
   const estadoPor = new Map<string, string>();
-  for (const f of filas ?? []) estadoPor.set(`${f.sesion_id}:${f.estudiante_id}`, f.estado);
+  for (const f of filas) estadoPor.set(`${f.sesion_id}:${f.estudiante_id}`, f.estado);
 
   const DIAS = ["D", "L", "M", "X", "J", "V", "S"];
   const sesiones = (sesionesRaw ?? []).map(s => {
@@ -721,9 +735,7 @@ export async function tablero() {
   const { data: grupos } = await sb.from("grupo").select("*").eq("estado", "Activo");
   const { data: sesiones } = await sb.from("sesion_clase").select("id, grupo_id").eq("estado", "Cerrada");
   const ids = (sesiones ?? []).map(s => s.id);
-  const { data: filas } = ids.length
-    ? await sb.from("asistencia").select("sesion_id, estudiante_id, estado").in("sesion_id", ids)
-    : { data: [] };
+  const filas = ids.length ? await asistenciasDeSesiones(ids) : [];
   const sesionGrupo = new Map((sesiones ?? []).map(s => [s.id, s.grupo_id]));
 
   const ranking = (estudiantes ?? []).map(e => {

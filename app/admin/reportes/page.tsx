@@ -90,7 +90,7 @@ export default async function PaginaReportes({
                   <tr key={e.id}>
                     <td className="muted">{i + 1}</td>
                     <td>{e.cedula}</td>
-                    <td className="nombre"><b>{e.nombre}</b></td>
+                    <td className="nombre">{e.nombre}</td>
                     {celdasMatriz(
                       (s, idx) => {
                         const v = e.celdas[idx];

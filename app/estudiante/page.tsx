@@ -84,12 +84,17 @@ export default async function PortalEstudiante() {
         <div className="progreso" style={{ marginTop: 20 }}>
           <div className={`fill ${historial.elegible ? "ok" : ""}`} style={{ width: Math.min(pct, 100) }} />
           <div className="marcador" />
+          <span
+            className="pct-en-barra"
+            style={{ left: `${Math.min(Math.max(pct, 8), 92)}%` }}
+          >
+            {Math.round(pct)}%
+          </span>
         </div>
         <div className="progreso-leyenda"><span>0%</span><span>Umbral examen: 80%</span><span>100%</span></div>
         <div className="resumen-chips">
-          <span className="chip">Asistencia: <b>{pct}%</b></span>
+          <span className="chip">Asistencia: <b>{Math.round(pct)}%</b></span>
           <span className="chip">Clases: <b>{historial.asistencias}/{calendario.clasesRealizadas}</b></span>
-          <span className={historial.elegible ? "chip ok" : "chip err"}>Estado: <b>{historial.elegible ? "Habilitado" : "No habilitado"}</b></span>
         </div>
       </div>
 
@@ -113,7 +118,9 @@ export default async function PortalEstudiante() {
                     const clases = ["cal-dia"];
                     if (d.finDe) clases.push("e-fin");
                     if (d.fuera) clases.push("e-fuera");
-                    if (d.estado) clases.push("e-" + d.estado.toLowerCase());
+                    // Resaltar asistencias y faltas del estudiante
+                    if (d.estado === "Presente") clases.push("e-p");
+                    else if (d.estado === "Ausente") clases.push("e-a");
                     if (d.examen) clases.push("e-examen");
                     if (d.esHoy) clases.push("e-hoy"); else if (!d.pasado) clases.push("e-futuro");
                     const titulo = d.fuera ? "fuera del periodo" : d.finDe ? "fin de semana"
@@ -138,33 +145,11 @@ export default async function PortalEstudiante() {
         </div>
 
         <style>{`.resumen-chips{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-top:10px;font-size:13px}
-.resumen-chips b{margin-left:4px}`}</style>
+.resumen-chips b{margin-left:4px}
+.pct-en-barra{position:absolute;top:50%;transform:translate(-50%,-50%);background:#0f172a;color:#fff;
+  font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;white-space:nowrap;pointer-events:none}`}</style>
         <p style={{ marginTop: 10, fontSize: 12, fontWeight: 600, color: "var(--err)" }}>
           ★ 1ra Evaluación: {fmtFechaPura(calendario.examen1)} · 2da evaluación: {fmtFechaPura(calendario.examen2)}
-        </p>
-      </div>
-
-      <div className="card">
-        <h2>📚 Historial de sesiones</h2>
-        {historial.sesiones.length === 0 ? (
-          <p className="vacio">Sin sesiones cerradas todavía.</p>
-        ) : (
-          <table className="tabla">
-            <thead><tr><th>Sesión</th><th>Tema</th><th>Estado</th><th>% acum.</th></tr></thead>
-            <tbody>
-              {historial.sesiones.map(f => (
-                <tr key={f.id}>
-                  <td>{fmtFecha(f.fecha)}</td>
-                  <td>{f.tema || "—"}</td>
-                  <td>{f.estado === "P" ? <span className="chip ok">P</span> : <span className="chip err">A</span>}</td>
-                  <td><b>{f.porcentajeAcumulado}%</b></td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-        <p className="muted" style={{ marginTop: 10, fontSize: 12 }}>
-          <b>P</b> Presente · <b>A</b> Ausente · El porcentaje se acumula tras cada sesión cerrada.
         </p>
       </div>
     </div>

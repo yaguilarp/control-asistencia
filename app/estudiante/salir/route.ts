@@ -5,7 +5,7 @@ export const dynamic = "force-dynamic";
 
 /** Cierra la sesión del estudiante (cookie de carnet) y regresa al ingreso. */
 export async function GET(request: NextRequest) {
-  const res = NextResponse.redirect(new URL("/ingresar", request.url));
+  const res = NextResponse.redirect(new URL("/", request.url));
   res.cookies.delete(COOKIE_CARNET);
   return res;
 }

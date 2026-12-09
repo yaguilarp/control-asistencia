@@ -1,51 +1,53 @@
+import { redirect } from "next/navigation";
+import { estudianteSesionActual } from "@/lib/datos";
+import FormularioUnico from "../components/FormularioUnico";
+
+export const dynamic = "force-dynamic";
+
 /**
- * Portada neutra: separa claramente el acceso del estudiante del administrador.
- * — Estudiantes: /estudiante (login Google/correo, portal, asistencia)
- * — Docente/admin: /ingresar → /admin (login con contraseña)
+ * RUTA PRINCIPAL: formulario de autenticación único del sistema
+ * (estudiante con su carnet — docente/administrador con usuario y contraseña).
  */
-export default function PaginaInicio() {
+export default async function PaginaInicio({
+  searchParams,
+}: {
+  searchParams: Promise<{ tab?: string; next?: string }>;
+}) {
+  const { tab, next } = await searchParams;
+  const destino = next?.startsWith("/") ? next : "";
+
+  // Si ya hay sesión de estudiante activa, entrar directo.
+  const ficha = await estudianteSesionActual();
+  if (ficha) redirect(destino || "/estudiante");
+
   return (
-    <div className="centrado" style={{ flexDirection: "column", gap: 18 }}>
-      <h1 style={{ fontSize: 24 }}>🎓 Control de Asistencia</h1>
-      <p className="muted" style={{ marginTop: -10, textAlign: "center" }}>
-        USFX · Preuniversitario 2027 — elegí tu acceso
-      </p>
-
-      <div style={{ display: "flex", gap: 16, flexWrap: "wrap", justifyContent: "center", alignItems: "stretch" }}>
-        <a
-          href="/ingresar"
-          className="tarjeta-login"
-          style={{ display: "block", textDecoration: "none", color: "inherit", width: 300, border: "2px solid var(--primario)" }}
-        >
-          <div style={{ fontSize: 42 }}>🎓</div>
-          <h2 style={{ fontSize: 17, margin: "4px 0 6px" }}>Soy estudiante</h2>
-          <p className="muted" style={{ margin: 0 }}>
-            Ingresá tu carnet (CI) para ver tu portal, el enlace de la clase virtual y tu avance de asistencia.
-          </p>
-          <button className="btn primary" style={{ width: "100%", marginTop: 14 }} type="button">
-            Ingresar como estudiante →
-          </button>
-        </a>
-
-        <a
-          href="/ingresar?tab=docente"
-          className="tarjeta-login"
-          style={{ display: "block", textDecoration: "none", color: "inherit", width: 300 }}
-        >
-          <div style={{ fontSize: 42 }}>🧑‍🏫</div>
-          <h2 style={{ fontSize: 17, margin: "4px 0 6px" }}>Soy docente / administrador</h2>
-          <p className="muted" style={{ margin: 0 }}>
-            Usuario y contraseña para el panel: grupos, sesiones, asistencia en vivo, reportes y listas.
-          </p>
-          <button className="btn" style={{ width: "100%", marginTop: 14 }} type="button">
-            Ingresar como docente →
-          </button>
-        </a>
+    <div
+      className="centrado"
+      style={{
+        flexDirection: "column",
+        gap: 16,
+        background: "linear-gradient(160deg, #eff6ff 0%, #f7f8fa 45%, #eef2ff 100%)",
+      }}
+    >
+      <div className="centro">
+        <div style={{ fontSize: 40 }}>🎓</div>
+        <h1 style={{ fontSize: 22 }}>Control de Asistencia</h1>
+        <p className="muted" style={{ margin: 0 }}>USFX · Preuniversitario 2027</p>
       </div>
 
-      <p className="muted" style={{ fontSize: 12.5 }}>
-        ¿Primera vez y no figurás en la lista? <a href="/acceso">Registrate aquí</a>
-      </p>
+      <div className="tarjeta-login" style={{ maxWidth: 420, boxShadow: "0 14px 40px rgba(37, 99, 235, .10)" }}>
+        <h2 style={{ fontSize: 17 }}>Ingresar al sistema</h2>
+        <p className="muted" style={{ margin: "4px 0 12px", fontSize: 13 }}>
+          Elegí tu perfil para continuar
+        </p>
+        <FormularioUnico
+          inicial={tab === "docente" ? "docente" : "estudiante"}
+          next={destino}
+        />
+        <p className="muted" style={{ marginTop: 14, fontSize: 12.5 }}>
+          ¿Estudiante nuevo y no figurás en la base? <a href="/acceso">Registrate acá</a>
+        </p>
+      </div>
     </div>
   );
 }

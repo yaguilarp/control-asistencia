@@ -12,8 +12,8 @@ export async function GET(_req: Request, { params }: { params: Promise<{ grupoId
   if ("error" in m) return NextResponse.json(m, { status: Number(m.codigo) || 400 });
 
   const celda = (v: string) => {
-    if (v === "F") return `<td style="background:#dc2626;color:#fff;text-align:center;font-weight:bold">F</td>`;
-    if (v === "P") return `<td style="text-align:center;color:#16a34a;font-weight:bold">P</td>`;
+    if (v === "F") return `<td style="background:#fee2e2;color:#dc2626;text-align:center;font-weight:bold">F</td>`;
+    if (v === "P") return `<td style="background:#dcfce7;color:#16a34a;text-align:center;font-weight:bold">P</td>`;
     return `<td style="text-align:center;color:#9ca3af">–</td>`;
   };
   const th = (t: string) => `<th style="background:#2563eb;color:#fff;border:1px solid #1d4ed8;text-align:center;padding:4px 8px">${t}</th>`;

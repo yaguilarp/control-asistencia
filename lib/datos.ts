@@ -655,6 +655,28 @@ async function conteoEstudianteConSesion(estudianteId: number, grupoId: number) 
   return { computo: computo ?? 0, total, pct: total ? Math.round(((computo ?? 0) * 100 / total) * 100) / 100 : 0 };
 }
 
+/**
+ * Edición manual de una asistencia desde la matriz de reportes: crea la fila
+ * si no existe (metodo_registro Manual) o actualiza su estado.
+ */
+export async function cambiarAsistencia(p: { sesionId: number; estudianteId: number; presente: boolean }) {
+  const estado = p.presente ? "Presente" : "Ausente";
+  const { data: fila } = await sb.from("asistencia").select("id, estado").eq("sesion_id", p.sesionId).eq("estudiante_id", p.estudianteId).maybeSingle();
+  if (fila) {
+    if (fila.estado === estado) return { ok: true, estado };
+    const { error: errUpd } = await sb.from("asistencia").update({ estado, metodo_registro: "Manual", fecha_registro: new Date().toISOString() }).eq("id", fila.id);
+    if (errUpd) return error(errUpd.message);
+  } else {
+    const { error: errIns } = await sb.from("asistencia").insert({
+      sesion_id: p.sesionId, estudiante_id: p.estudianteId, estado,
+      metodo_registro: "Manual", fecha_registro: new Date().toISOString(),
+    });
+    if (errIns) return error(errIns.message);
+  }
+  await auditar("admin", "EditarAsistencia", `Sesión ${p.sesionId}, estudiante ${p.estudianteId}: asistencia → ${estado} (Manual)`);
+  return { ok: true, estado };
+}
+
 export async function cerrarSesion(id: number, origen: "admin" | "auto" = "admin") {
   const { data: s } = await sb.from("sesion_clase").select("*, grupo:grupo_id(nombre)").eq("id", id).maybeSingle();
   if (!s) return error("Sesión no encontrada", 404);

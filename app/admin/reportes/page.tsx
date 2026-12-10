@@ -2,6 +2,7 @@ import { listarGrupos, reporteGrupo, historialEstudiante, simulacion, matrizAsis
 import { fechaHoraLocal } from "@/lib/tiempo";
 import SelectorGrupo from "./SelectorGrupo";
 import ResumenEstudiantes from "./ResumenEstudiantes";
+import MatrizAsistencia from "./MatrizAsistencia";
 import Link from "next/link";
 
 export const dynamic = "force-dynamic";
@@ -28,25 +29,6 @@ export default async function PaginaReportes({
   const sim = estudianteId ? await simulacion(estudianteId) : null;
 
   const { sesiones: mSesiones, semanas: mSemanas, grupo: mGrupo, estudiantes: mEstudiantes } = m;
-  type SesionMatriz = (typeof mSesiones)[number];
-  // Celdas de la matriz con sus separadores % SEM (igual que en el Excel)
-  const celdasMatriz = (
-    celda: (s: SesionMatriz, idx: number) => React.ReactNode,
-    sem: (n: number) => React.ReactNode,
-  ) => {
-    const nodos: React.ReactNode[] = [];
-    let semActual = 1;
-    mSesiones.forEach((s, idx) => {
-      // El % de la semana anterior cierra antes de la primera clase de la nueva semana
-      if (s.semanaN !== semActual) {
-        nodos.push(sem(s.semanaN - 1));
-        semActual = s.semanaN;
-      }
-      nodos.push(celda(s, idx));
-    });
-    nodos.push(sem(mSemanas.length));
-    return nodos;
-  };
 
   return (
     <>
@@ -63,20 +45,15 @@ export default async function PaginaReportes({
       </div>
 
       {/* Formulario de selección de grupo */}
-      {vista === "resumen" ? (
-        <div className="card" style={{ marginBottom: 12 }}>
-          <div style={{ fontSize: 12.5, fontWeight: 600, color: "var(--muted)", marginBottom: 4 }}>Grupo</div>
-          <SelectorGrupo grupos={grupos.map(g => ({ id: g.id, nombre: g.nombre, codigo: g.codigo }))} valor={grupoId} vista="resumen" />
-        </div>
-      ) : (
-        <div className="card accion-linea">
-          <label style={{ margin: 0 }}>Grupo</label>
-          <SelectorGrupo grupos={grupos.map(g => ({ id: g.id, nombre: g.nombre, codigo: g.codigo }))} valor={grupoId} vista={vista} />
-          <div style={{ flex: 1 }} />
-          <a className="btn" href={`/api/reportes/${grupoId}/csv`}>⬇ Exportar CSV</a>
-          <a className="btn primary" href={`/api/reportes/${grupoId}/excel`}>⬇ Exportar a Excel</a>
-        </div>
-      )}
+      <div className="card" style={{ marginBottom: 12 }}>
+        <div style={{ fontSize: 12.5, fontWeight: 600, color: "var(--muted)", marginBottom: 4 }}>Grupo</div>
+        <SelectorGrupo grupos={grupos.map(g => ({ id: g.id, nombre: g.nombre, codigo: g.codigo }))} valor={grupoId} vista={vista} />
+        {vista === "tabla" && (
+          <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
+            <a className="btn primary" href={`/api/reportes/${grupoId}/excel`}>⬇ Exportar a Excel</a>
+          </div>
+        )}
+      </div>
 
       {vista === "tabla" ? (
         <>
@@ -84,43 +61,19 @@ export default async function PaginaReportes({
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
               <h2 style={{ margin: 0 }}>🗓 Avance de asistencia diaria — {mGrupo.nombre}</h2>
               <span className="muted" style={{ fontSize: 12 }}>
-                <span className="chip ok">P</span> presente · <span className="chip err">F</span> falta · «–» pendiente (clase abierta)
+                <span className="chip ok">P</span> presente · <span className="chip err">F</span> falta · «–» pendiente (clase abierta) · <b>clic en la celda</b> para editar
               </span>
             </div>
             {mSesiones.length === 0 || mEstudiantes.length === 0 ? (
               <p className="vacio">Todavía no hay clases ni estudiantes que mostrar para este grupo.</p>
             ) : (
-              <div style={{ overflowX: "auto", marginTop: 10 }}>
-                <table className="tabla matriz">
-                  <thead>
-                    <tr>
-                      <th>N°</th><th>C.I.</th><th style={{ textAlign: "left" }}>APELLIDOS Y NOMBRES</th>
-                      {celdasMatriz(
-                        s => <th key={`c${s.id}`}>{s.etiqueta}{s.abierta ? " •" : ""}</th>,
-                        n => <th key={`s${n}`} style={{ background: "#1d4ed8" }}>% SEM {n}</th>,
-                      )}
-                      <th>% TOTAL</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {mEstudiantes.map((e, i) => (
-                      <tr key={e.id}>
-                        <td className="muted">{i + 1}</td>
-                        <td>{e.cedula}</td>
-                        <td className="nombre">{e.nombre}</td>
-                        {celdasMatriz(
-                          (s, idx) => {
-                            const v = e.celdas[idx];
-                            const cls = v === "F" ? "celda-f" : v === "P" ? "celda-p" : "celda-x";
-                            return <td key={`${s.id}-${e.id}`} className={cls}>{v}</td>;
-                          },
-                          n => <td key={`${n}-${e.id}`} className="celda-sem">{e.pctSemana[n - 1] ?? 0}%</td>,
-                        )}
-                        <td className="celda-total">{e.pctTotal}%</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+              <div style={{ marginTop: 10 }}>
+                <MatrizAsistencia
+                  grupoId={grupoId}
+                  sesiones={mSesiones}
+                  semanas={mSemanas.length}
+                  estudiantes={mEstudiantes}
+                />
               </div>
             )}
           </div>

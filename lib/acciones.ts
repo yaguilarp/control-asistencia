@@ -154,6 +154,13 @@ export async function accionProgramarSesionLote(formData: FormData) {
   revalidatePath("/admin/en-vivo");
   return r;
 }
+export async function accionCambiarAsistencia(sesionId: number, estudianteId: number, presente: boolean) {
+  await requiereAdmin();
+  const r = await datos.cambiarAsistencia({ sesionId, estudianteId, presente });
+  revalidatePath("/admin/reportes");
+  revalidatePath("/admin");
+  return r;
+}
 export async function accionRegistrarAsistencia(_prev: unknown, formData: FormData) {
   const r = await datos.marcarAsistencia({
     codigoGrupo: String(formData.get("codigoGrupo") || "") || undefined,

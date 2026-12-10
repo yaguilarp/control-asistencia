@@ -1,9 +1,10 @@
-import { tablero } from "@/lib/datos";
+import { tablero, indicadoresHoy } from "@/lib/datos";
 
 export const dynamic = "force-dynamic";
 
 export default async function Tablero() {
   const t = await tablero();
+  const ind = await indicadoresHoy();
   return (
     <>
       <h1>Panel principal</h1>
@@ -16,6 +17,26 @@ export default async function Tablero() {
         <div className="kpi"><div className="valor" style={{ color: "var(--ok)" }}>{t.totales.habilitados}</div><div className="etiqueta">Habilitados (≥80%)</div></div>
         <div className="kpi"><div className="valor" style={{ color: "var(--err)" }}>{t.totales.noHabilitados}</div><div className="etiqueta">No habilitados</div></div>
       </div>
+
+      {/* Indicadores de hoy por grupo */}
+      {ind.grupos.filter(g => g.total > 0).map(g => (
+        <div className="card" key={g.id} style={{ marginTop: 16 }}>
+          <h2 style={{ margin: 0 }}>
+            {g.nombre} — Indicadores de hoy{" "}
+            <span className="muted" style={{ fontSize: 12.5, fontWeight: 400 }}>({ind.fecha})</span>
+            {g.sesion && <span className="chip info" style={{ marginLeft: 8 }}>Clase N.º {String(g.sesion.numero).padStart(2, "0")} · {g.sesion.estado}</span>}
+          </h2>
+          {g.sesion ? (
+            <div className="kpis" style={{ marginTop: 10 }}>
+              <div className="kpi"><div className="valor" style={{ color: "var(--ok)" }}>{g.asistentes}</div><div className="etiqueta">Estudiantes asistentes</div></div>
+              <div className="kpi"><div className="valor" style={{ color: "var(--err)" }}>{g.ausentes}</div><div className="etiqueta">Estudiantes ausentes</div></div>
+              <div className="kpi"><div className="valor">{g.pct}%</div><div className="etiqueta">% asistencia</div></div>
+            </div>
+          ) : (
+            <p className="vacio" style={{ marginTop: 8 }}>Sin clase programada para hoy.</p>
+          )}
+        </div>
+      ))}
 
       <div className="grid2">
         <div className="card">

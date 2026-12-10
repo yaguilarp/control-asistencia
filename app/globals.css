@@ -162,3 +162,7 @@ table.matriz { border-collapse: separate; border-spacing: 2px 3px; font-size: 12
 .spinner{display:inline-block;width:18px;height:18px;border:3px solid #e2e8f0;border-top-color:var(--primario);border-radius:50%;animation:girar .8s linear infinite;vertical-align:-4px}
 @keyframes girar{to{transform:rotate(360deg)}}
 .cargando{display:flex;align-items:center;gap:10px;justify-content:center;padding:18px 0;color:var(--muted)}
+
+/* Cabeceras ordenables de tablas (clic para asc/desc) */
+.btn-orden{background:none;border:0;padding:0;font:inherit;font-weight:600;color:inherit;cursor:pointer}
+.btn-orden:hover{text-decoration:underline}

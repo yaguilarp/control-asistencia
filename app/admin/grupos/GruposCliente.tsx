@@ -44,6 +44,16 @@ export default function GruposCliente({
   const [asignarA, setAsignarA] = useState<number | null>(null);
   const [cargandoSes, setCargandoSes] = useState(false);
   const cargaActual = useRef(0);
+  // Orden de la tabla de sesiones: por N.º o fecha, ascendente/descendente.
+  const [ordenSes, setOrdenSes] = useState<{ campo: "numero" | "fecha"; dir: "asc" | "desc" }>({ campo: "fecha", dir: "desc" });
+  const sesionesOrdenadas = [...sesiones].sort((a, b) => {
+    const va = ordenSes.campo === "numero" ? a.numero : new Date(a.inicio).getTime();
+    const vb = ordenSes.campo === "numero" ? b.numero : new Date(b.inicio).getTime();
+    return ordenSes.dir === "asc" ? va - vb : vb - va;
+  });
+  const alternarOrden = (campo: "numero" | "fecha") =>
+    setOrdenSes(o => ({ campo, dir: o.campo === campo && o.dir === "asc" ? "desc" : "asc" }));
+  const flechaOrden = (campo: "numero" | "fecha") => (ordenSes.campo === campo ? (ordenSes.dir === "asc" ? "▲" : "▼") : "↕");
 
   const grupo = grupos.find(g => g.id === seleccion) ?? null;
   const totalEst = grupos.find(g => g.id === seleccion)?.estudiantes ?? 0;
@@ -173,9 +183,15 @@ export default function GruposCliente({
                   <p className="vacio">Sin sesiones aún. Abre la primera con «Abrir sesión ahora» o programa una.</p>
                 ) : (
                   <table className="tabla">
-                    <thead><tr><th>N.º</th><th>Fecha</th><th>Tema</th><th>Código</th><th>Presentes</th><th>Estado</th><th>Acciones</th></tr></thead>
+                    <thead>
+                      <tr>
+                        <th><button className="btn-orden" onClick={() => alternarOrden("numero")}>N.º {flechaOrden("numero")}</button></th>
+                        <th><button className="btn-orden" onClick={() => alternarOrden("fecha")}>Fecha {flechaOrden("fecha")}</button></th>
+                        <th>Tema</th><th>Código</th><th>Presentes</th><th>Estado</th><th>Acciones</th>
+                      </tr>
+                    </thead>
                     <tbody>
-                      {sesiones.map(s => (
+                      {sesionesOrdenadas.map(s => (
                         <tr key={s.id}>
                           <td><b>{String(s.numero).padStart(2, "0")}</b></td>
                           <td>{fmt(s.inicio)}{esHoy(s.inicio) && <> <span className="chip ok">HOY</span></>}</td>

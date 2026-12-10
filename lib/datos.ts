@@ -926,6 +926,49 @@ export async function matrizAsistencia(grupoId: number) {
 }
 
 /* ══════════════ Tablero y paneles ══════════════ */
+/**
+ * Indicadores del día por grupo activo: sobre la sesión de hoy (la más
+ * reciente del grupo), asistentes registrados, ausentes (total − presentes)
+ * y % de asistencia del día. La fecha viene en la zona del instituto.
+ */
+export async function indicadoresHoy() {
+  const p = await parametros();
+  const zona = p.zona_horaria || "America/La_Paz";
+  const claveHoy = new Intl.DateTimeFormat("en-CA", { timeZone: zona }).format(new Date());
+  const [ay, am, ad] = claveHoy.split("-").map(Number);
+  const claveManana = new Date(Date.UTC(ay, am - 1, ad + 1)).toISOString().slice(0, 10);
+  const desde = utcDesdeHoraLocal(`${claveHoy}T00:00`, zona);
+  const hasta = utcDesdeHoraLocal(`${claveManana}T00:00`, zona);
+
+  const { data: grupos } = await sb.from("grupo").select("id, nombre, codigo").eq("estado", "Activo").order("id");
+  const { data: sesiones } = await sb.from("sesion_clase").select("id, grupo_id, numero, estado")
+    .in("estado", ["Abierta", "Programada", "Cerrada"])
+    .gte("inicio", desde.toISOString()).lt("inicio", hasta.toISOString());
+  const sesionPor = new Map<number, { id: number; numero: number; estado: string }>();
+  for (const s of sesiones ?? []) sesionPor.set(s.grupo_id, { id: s.id, numero: s.numero, estado: s.estado });
+  const ids = [...sesionPor.values()].map(s => s.id);
+  const filas = ids.length ? await asistenciasDeSesiones(ids) : [];
+  const presentesHoy = new Map<number, number>();
+  for (const f of filas ?? []) if (f.estado !== "Ausente") presentesHoy.set(f.sesion_id, (presentesHoy.get(f.sesion_id) ?? 0) + 1);
+  const { data: estudiantes } = await sb.from("estudiante").select("grupo_id").eq("activo", true);
+  const totalPor = new Map<number, number>();
+  for (const e of estudiantes ?? []) if (e.grupo_id) totalPor.set(e.grupo_id, (totalPor.get(e.grupo_id) ?? 0) + 1);
+
+  return {
+    fecha: new Intl.DateTimeFormat("es", {
+      timeZone: zona, day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit",
+    }).format(new Date()),
+    grupos: (grupos ?? []).map(g => {
+      const total = totalPor.get(g.id) ?? 0;
+      const s = sesionPor.get(g.id) ?? null;
+      const asistentes = s ? (presentesHoy.get(s.id) ?? 0) : 0;
+      const ausentes = s ? Math.max(total - asistentes, 0) : 0;
+      const pct = s && total ? Math.round((asistentes * 100) / total) : 0;
+      return { ...g, total, sesion: s, asistentes, ausentes, pct };
+    }),
+  };
+}
+
 export async function tablero() {
   const pol = await politica();
   const { data: estudiantes } = await sb.from("estudiante").select("*").eq("activo", true);

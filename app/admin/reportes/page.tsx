@@ -1,8 +1,7 @@
-import { listarGrupos, listarEstudiantes, reporteGrupo, historialEstudiante, simulacion, matrizAsistencia, parametros } from "@/lib/datos";
+import { listarGrupos, reporteGrupo, historialEstudiante, simulacion, matrizAsistencia, parametros } from "@/lib/datos";
 import { fechaHoraLocal } from "@/lib/tiempo";
-import Grafica from "./Grafica";
 import SelectorGrupo from "./SelectorGrupo";
-import ListaEstudiantes from "./ListaEstudiantes";
+import ResumenEstudiantes from "./ResumenEstudiantes";
 import Link from "next/link";
 
 export const dynamic = "force-dynamic";
@@ -11,7 +10,7 @@ export default async function PaginaReportes({
   searchParams,
 }: { searchParams: Promise<{ grupoId?: string; estudianteId?: string; vista?: string }> }) {
   const { grupoId: gp, estudianteId: ep, vista: vistaParam } = await searchParams;
-  const vista = vistaParam === "resumen" || vistaParam === "estudiantes" ? vistaParam : "tabla";
+  const vista = vistaParam === "resumen" ? "resumen" : "tabla";
   const grupos = await listarGrupos();
   if (!grupos.length) {
     return <div className="card vacio">Sin grupos. Crea uno en la pestaña Grupos.</div>;
@@ -27,9 +26,6 @@ export default async function PaginaReportes({
   const hSin = estudianteId ? await historialEstudiante(estudianteId) : null;
   const h = hSin && !("error" in hSin) ? hSin : null;
   const sim = estudianteId ? await simulacion(estudianteId) : null;
-
-  // Lista de estudiantes (sub-opción con buscador)
-  const listaEst = vista === "estudiantes" ? await listarEstudiantes(grupoId) : [];
 
   const { sesiones: mSesiones, semanas: mSemanas, grupo: mGrupo, estudiantes: mEstudiantes } = m;
   type SesionMatriz = (typeof mSesiones)[number];
@@ -64,34 +60,25 @@ export default async function PaginaReportes({
         <Link className={`btn ${vista === "resumen" ? "primary" : ""}`} href={`/admin/reportes?vista=resumen&grupoId=${grupoId}`}>
           📄 Resumen de asistencia — Lista
         </Link>
-        <Link className={`btn ${vista === "estudiantes" ? "primary" : ""}`} href={`/admin/reportes?vista=estudiantes&grupoId=${grupoId}`}>
-          👥 Lista de Estudiantes
-        </Link>
       </div>
 
-      {/* Formulario de selección de grupo (común a todas las vistas) */}
-      <div className="card accion-linea">
-        <label style={{ margin: 0 }}>Grupo</label>
-        <SelectorGrupo grupos={grupos.map(g => ({ id: g.id, nombre: g.nombre, codigo: g.codigo }))} valor={grupoId} vista={vista} />
-        {vista === "tabla" && (
-          <>
-            <div style={{ flex: 1 }} />
-            <a className="btn" href={`/api/reportes/${grupoId}/csv`}>⬇ Exportar CSV</a>
-            <a className="btn primary" href={`/api/reportes/${grupoId}/excel`}>⬇ Exportar a Excel</a>
-          </>
-        )}
-      </div>
-
-      {vista === "estudiantes" ? (
-        <div className="card">
-          <h2>👥 Lista de estudiantes — {mGrupo.nombre}</h2>
-          <ListaEstudiantes filas={listaEst.map(e => ({
-            id: e.id, cedula: e.cedula, nombre: e.nombre, carrera: e.carrera ?? null,
-            telefono: e.telefono ?? null, correo: e.correo ?? null,
-            porcentaje: e.porcentaje, asistencias: e.asistencias, totalSesiones: e.totalSesiones,
-          }))} />
+      {/* Formulario de selección de grupo */}
+      {vista === "resumen" ? (
+        <div className="card" style={{ marginBottom: 12 }}>
+          <div style={{ fontSize: 12.5, fontWeight: 600, color: "var(--muted)", marginBottom: 4 }}>Grupo</div>
+          <SelectorGrupo grupos={grupos.map(g => ({ id: g.id, nombre: g.nombre, codigo: g.codigo }))} valor={grupoId} vista="resumen" />
         </div>
-      ) : vista === "tabla" ? (
+      ) : (
+        <div className="card accion-linea">
+          <label style={{ margin: 0 }}>Grupo</label>
+          <SelectorGrupo grupos={grupos.map(g => ({ id: g.id, nombre: g.nombre, codigo: g.codigo }))} valor={grupoId} vista={vista} />
+          <div style={{ flex: 1 }} />
+          <a className="btn" href={`/api/reportes/${grupoId}/csv`}>⬇ Exportar CSV</a>
+          <a className="btn primary" href={`/api/reportes/${grupoId}/excel`}>⬇ Exportar a Excel</a>
+        </div>
+      )}
+
+      {vista === "tabla" ? (
         <>
           <div className="card">
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
@@ -137,44 +124,14 @@ export default async function PaginaReportes({
               </div>
             )}
           </div>
-
-          <div className="card" style={{ marginTop: 16 }}>
-            <h2>% de asistencia por sesión</h2>
-            <Grafica etiquetas={r.sesiones.map(s => `N.º ${String(r.sesiones.indexOf(s) + 1).padStart(2, "0")}`)}
-              valores={r.sesiones.map(s => s.porcentaje)} />
-          </div>
         </>
       ) : (
         <div className="card">
           <h2>📄 Resumen de asistencia — {mGrupo.nombre}</h2>
-          {r.estudiantes.length === 0 ? <p className="vacio">Sin estudiantes activos.</p> : (
-            <table className="tabla lista-resumen">
-              <thead>
-                <tr><th>N°</th><th>CI</th><th style={{ textAlign: "left" }}>Apellidos y Nombres</th><th>Nro. Celular</th><th>Email</th><th>% Asistencia Total</th><th>Examen Final</th></tr>
-              </thead>
-              <tbody>
-                {r.estudiantes.map((e, i) => (
-                  <tr key={e.id}>
-                    <td className="muted">{i + 1}</td>
-                    <td>{e.cedula}</td>
-                    <td style={{ textAlign: "left" }}>
-                      <Link className="link-nombre-resumen" href={`/admin/reportes?vista=resumen&grupoId=${grupoId}&estudianteId=${e.id}`}>{e.nombre}</Link>
-                    </td>
-                    <td>{e.telefono || "—"}</td>
-                    <td style={{ fontSize: 12.5 }}>{e.correo || "—"}</td>
-                    <td>{e.porcentaje}%</td>
-                    <td>{e.totalSesiones === 0 ? <span className="chip">Sin sesiones</span> : e.elegible ? <span className="chip ok">✓ Habilitado</span> : <span className="chip err">✗ No habilitado</span>}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-          <style>{`
-            .lista-resumen tbody tr:nth-child(even){background:#f8fafc}
-            .lista-resumen tbody td{padding:6px 8px}
-            .lista-resumen a.link-nombre-resumen{color:inherit;text-decoration:none}
-            .lista-resumen a.link-nombre-resumen:hover{text-decoration:underline}
-          `}</style>
+          <ResumenEstudiantes filas={r.estudiantes.map(e => ({
+            id: e.id, cedula: e.cedula, nombre: e.nombre, telefono: e.telefono ?? null,
+            correo: e.correo ?? null, porcentaje: e.porcentaje, totalSesiones: e.totalSesiones, elegible: e.elegible,
+          }))} grupoId={grupoId} />
         </div>
       )}
 

@@ -991,6 +991,138 @@ export async function indicadoresHoy() {
   };
 }
 
+/**
+ * Datos para el informe semanal del docente (formato INFORME DE ACTIVIDADES
+ * ACADÉMICAS SEMANALES): consolidados de la semana N del periodo por grupo —
+ * sesiones por día, presentes/ausentes con nombres, % diario y semanal, PROM
+ * de asistentes y detalle P/F por estudiante. Los temas y actividades quedan
+ * como campos vacíos para completar.
+ */
+/** Informe de la semana N del periodo (lunes a viernes de esa semana). */
+export async function informeSemanal(semana: number) {
+  const pol = await politica();
+  const [iy, im, id] = pol.periodoInicio.split("-").map(Number);
+  const desdeKey = new Date(Date.UTC(iy, im - 1, id + 7 * (semana - 1))).toISOString().slice(0, 10);
+  const hastaKey = new Date(Date.UTC(iy, im - 1, id + 7 * (semana - 1) + 4)).toISOString().slice(0, 10);
+  return informeRango(desdeKey, hastaKey, `SEMANA Nº${semana}`);
+}
+
+/** Informe de asistencias para un rango de fechas arbitrario (inclusive). */
+export async function informeRango(desdeKey: string, hastaKey: string, etiquetaInforme?: string) {
+  const p = await parametros();
+  const zona = p.zona_horaria || "America/La_Paz";
+  const desde = utcDesdeHoraLocal(`${desdeKey}T00:00`, zona);
+  const hasta = utcDesdeHoraLocal(`${claveSiguiente(hastaKey)}T00:00`, zona);
+
+  const DIAS = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"];
+  const MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
+  const fmtFecha = (iso: string) => {
+    const [y, m, d] = iso.split("-").map(Number);
+    return `${String(d).padStart(2, "0")} de ${MESES[m - 1]} de ${y}`;
+  };
+  const hora = (iso: string) => new Intl.DateTimeFormat("es", { timeZone: zona, hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date(iso));
+
+  const MED = [[/grupo\s*2/i, "MED-M02"], [/grupo\s*3/i, "MED-M03"], [/grupo\s*4/i, "MED-M04"]] as const;
+
+  const { data: grupos } = await sb.from("grupo").select("id, nombre, codigo").eq("estado", "Activo").order("id");
+  const { data: sesionesRaw } = await sb.from("sesion_clase").select("id, grupo_id, numero, tema, inicio, cierre_previsto, estado")
+    .in("estado", ["Cerrada", "Abierta"]).gte("inicio", desde.toISOString()).lt("inicio", hasta.toISOString()).order("inicio");
+  const { data: estudiantesRaw } = await sb.from("estudiante").select("*")
+    .eq("activo", true).order("apellido_paterno").order("nombres");
+
+  const gruposOut = [];
+  for (const g of grupos ?? []) {
+    const med = MED.find(([re]) => re.test(g.nombre));
+    if (!med) continue; // grupos de prueba fuera del informe
+    const del = (sesionesRaw ?? []).filter(s => s.grupo_id === g.id);
+    const delIds = del.map(s => s.id);
+    const asist = delIds.length ? await asistenciasDeSesiones(delIds) : [];
+    const total = (estudiantesRaw ?? []).filter(e => e.grupo_id === g.id).length;
+
+    const sesPorFecha = new Map<string, number>();
+    for (const s of del) sesPorFecha.set(claveFecha(s.inicio, zona), s.id);
+    const sesionesDia = del.map(s => {
+      const presentes = asist.filter(a => a.sesion_id === s.id && a.estado !== "Ausente");
+      const ausentes = (estudiantesRaw ?? []).filter(e => e.grupo_id === g.id && !presentes.some(x => x.estudiante_id === e.id));
+      return {
+        fecha: claveFecha(s.inicio, zona),
+        dia: DIAS[new Date(s.inicio).getUTCDay()],
+        horaInicio: hora(s.inicio),
+        horaFin: hora(s.cierre_previsto ?? s.inicio),
+        estado: s.estado,
+        presentes: presentes.length,
+        ausentes: ausentes.length,
+        ausentesNombres: ausentes.map(a2 => nombreCompleto(a2)),
+        pctDia: total ? Math.round((presentes.length * 100) / total) : 0,
+      };
+    });
+    const promP = sesionesDia.length ? sesionesDia.reduce((s2, x) => s2 + x.presentes, 0) / sesionesDia.length : 0;
+    const pctSemana = total ? Math.round((promP * 100) / total) : 0;
+
+    const filasEst = (estudiantesRaw ?? []).filter(e => e.grupo_id === g.id).map(e => {
+      const valores = sesionesDia.map(x => {
+        const sid = sesPorFecha.get(x.fecha);
+        const f = sid ? asist.find(a2 => a2.sesion_id === sid && a2.estudiante_id === e.id) : undefined;
+        return f && f.estado !== "Ausente" ? "P" : "F";
+      });
+      const pCount = valores.filter(v => v === "P").length;
+      return { cedula: e.cedula, nombre: nombreCompleto(e), valores, pct: sesionesDia.length ? Math.round((pCount * 100) / sesionesDia.length) : 0 };
+    });
+
+    gruposOut.push({
+      grupoMed: med[1],
+      nombreBaseDatos: g.nombre,
+      codigoBaseDatos: g.codigo,
+      horario: sesionesDia.length ? `${sesionesDia[0].horaInicio} – ${sesionesDia[0].horaFin}` : null,
+      estudiantesRegistrados: total,
+      asistenciaSemanaPct: pctSemana,
+      promedioAsistentesPorClase: Math.round(promP),
+      temasYSubtemas: "",
+      actividadesYObservaciones: "",
+      sesiones: sesionesDia,
+      estudiantes: filasEst,
+    });
+  }
+
+  const MESES_T = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
+  const [dy, dm, dd] = desdeKey.split("-").map(Number);
+  const [hy, hm, hd] = hastaKey.split("-").map(Number);
+  return {
+    curso: "CURSO PREUNIVERSITARIO SEMIPRESENCIAL - ADMISIÓN 2027",
+    docente: "NANCY AGUILAR PELÁEZ",
+    asignatura: "MATEMÁTICAS",
+    numeroInforme: etiquetaInforme ?? `Del ${desdeKey.slice(8, 10)}/${desdeKey.slice(5, 7)} al ${hastaKey.slice(8, 10)}/${hastaKey.slice(5, 7)}`,
+    fechaDesde: desdeKey,
+    fechaHasta: hastaKey,
+    periodoTexto: dd === 1
+      ? `Del ${dd} de ${MESES_T[dm - 1]} al ${hd} de ${MESES_T[hm - 1]} de ${hy}`
+      : `Del ${String(dd).padStart(2, "0")} de ${MESES_T[dm - 1]} al ${String(hd).padStart(2, "0")} de ${MESES_T[hm - 1]} de ${hy}`,
+    fechaEntrega: `${String(hd).padStart(2, "0")}/${String(hm).padStart(2, "0")}/${hy}`,
+    numeroTemasAvanzados: null,
+    enlaces: {
+      classroom: {
+        "MED-M02": "https://classroom.google.com/c/ODk4MzIwMTQ2OTIx?cjc=36jobhqn",
+        "MED-M03": "https://classroom.google.com/c/ODgzMzMxNTg2ODk5?cjc=dacloo27",
+        "MED-M04": "https://classroom.google.com/c/ODgzMzMzNDUzNTgx?cjc=pdlkbplq",
+      },
+      meet: {
+        "MED-M02": "http://meet.google.com/jee-danq-mno",
+        "MED-M03": "http://meet.google.com/zjw-kwvq-ywj",
+        "MED-M04": "http://meet.google.com/trh-eqqv-xrq",
+      },
+    },
+    grupos: gruposOut,
+  };
+}
+
+function claveSiguiente(clave: string) {
+  const [y, m, d] = clave.split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, d + 1)).toISOString().slice(0, 10);
+}
+function claveFecha(iso: string, zona: string) {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: zona }).format(new Date(iso));
+}
+
 export async function tablero() {
   const pol = await politica();
   const { data: estudiantes } = await sb.from("estudiante").select("*").eq("activo", true);

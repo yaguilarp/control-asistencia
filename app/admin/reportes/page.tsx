@@ -1,8 +1,9 @@
-import { listarGrupos, reporteGrupo, historialEstudiante, simulacion, matrizAsistencia, parametros } from "@/lib/datos";
+import { listarGrupos, reporteGrupo, historialEstudiante, simulacion, matrizAsistencia, parametros, politica } from "@/lib/datos";
 import { fechaHoraLocal } from "@/lib/tiempo";
 import SelectorGrupo from "./SelectorGrupo";
 import ResumenEstudiantes from "./ResumenEstudiantes";
 import MatrizAsistencia from "./MatrizAsistencia";
+import InformeSemanal from "./InformeSemanal";
 import Link from "next/link";
 
 export const dynamic = "force-dynamic";
@@ -12,6 +13,9 @@ export default async function PaginaReportes({
 }: { searchParams: Promise<{ grupoId?: string; estudianteId?: string; vista?: string }> }) {
   const { grupoId: gp, estudianteId: ep, vista: vistaParam } = await searchParams;
   const vista = vistaParam === "resumen" ? "resumen" : "tabla";
+  // Semanas transcurridas del periodo (para el informe semanal descargable).
+  const pol = await politica();
+  const maxSemanas = Math.max(1, Math.min(60, Math.ceil((Math.floor((Date.now() - new Date(pol.periodoInicio + "T00:00:00Z").getTime()) / 86400000) + 1) / 7)));
   const grupos = await listarGrupos();
   if (!grupos.length) {
     return <div className="card vacio">Sin grupos. Crea uno en la pestaña Grupos.</div>;
@@ -49,8 +53,9 @@ export default async function PaginaReportes({
         <div style={{ fontSize: 12.5, fontWeight: 600, color: "var(--muted)", marginBottom: 4 }}>Grupo</div>
         <SelectorGrupo grupos={grupos.map(g => ({ id: g.id, nombre: g.nombre, codigo: g.codigo }))} valor={grupoId} vista={vista} />
         {vista === "tabla" && (
-          <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
+          <div style={{ display: "flex", gap: 8, marginTop: 10, flexWrap: "wrap" }}>
             <a className="btn primary" href={`/api/reportes/${grupoId}/excel`}>⬇ Exportar a Excel</a>
+            <InformeSemanal maxSemanas={maxSemanas} />
           </div>
         )}
       </div>

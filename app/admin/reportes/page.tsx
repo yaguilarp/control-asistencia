@@ -12,7 +12,7 @@ export default async function PaginaReportes({
   searchParams,
 }: { searchParams: Promise<{ grupoId?: string; estudianteId?: string; vista?: string }> }) {
   const { grupoId: gp, estudianteId: ep, vista: vistaParam } = await searchParams;
-  const vista = vistaParam === "resumen" ? "resumen" : "tabla";
+  const vista = vistaParam === "resumen" || vistaParam === "informe" ? vistaParam : "tabla";
   // Semanas transcurridas del periodo (para el informe semanal descargable).
   const pol = await politica();
   const maxSemanas = Math.max(1, Math.min(60, Math.ceil((Math.floor((Date.now() - new Date(pol.periodoInicio + "T00:00:00Z").getTime()) / 86400000) + 1) / 7)));
@@ -46,21 +46,36 @@ export default async function PaginaReportes({
         <Link className={`btn ${vista === "resumen" ? "primary" : ""}`} href={`/admin/reportes?vista=resumen&grupoId=${grupoId}`}>
           📄 Resumen de asistencia — Lista
         </Link>
+        <Link className={`btn ${vista === "informe" ? "primary" : ""}`} href={`/admin/reportes?vista=informe&grupoId=${grupoId}`}>
+          📑 Informe Control Asistencia
+        </Link>
       </div>
 
-      {/* Formulario de selección de grupo */}
-      <div className="card" style={{ marginBottom: 12 }}>
-        <div style={{ fontSize: 12.5, fontWeight: 600, color: "var(--muted)", marginBottom: 4 }}>Grupo</div>
-        <SelectorGrupo grupos={grupos.map(g => ({ id: g.id, nombre: g.nombre, codigo: g.codigo }))} valor={grupoId} vista={vista} />
-        {vista === "tabla" && (
-          <div style={{ display: "flex", gap: 8, marginTop: 10, flexWrap: "wrap" }}>
-            <a className="btn primary" href={`/api/reportes/${grupoId}/excel`}>⬇ Exportar a Excel</a>
-            <InformeSemanal maxSemanas={maxSemanas} />
-          </div>
-        )}
-      </div>
+      {/* Formulario de selección de grupo (el informe semanal es global: no usa grupo) */}
+      {vista !== "informe" && (
+        <div className="card" style={{ marginBottom: 12 }}>
+          <div style={{ fontSize: 12.5, fontWeight: 600, color: "var(--muted)", marginBottom: 4 }}>Grupo</div>
+          <SelectorGrupo grupos={grupos.map(g => ({ id: g.id, nombre: g.nombre, codigo: g.codigo }))} valor={grupoId} vista={vista} />
+          {vista === "tabla" && (
+            <div style={{ display: "flex", gap: 8, marginTop: 10, flexWrap: "wrap" }}>
+              <a className="btn primary" href={`/api/reportes/${grupoId}/excel`}>⬇ Exportar a Excel</a>
+            </div>
+          )}
+        </div>
+      )}
 
-      {vista === "tabla" ? (
+      {vista === "informe" ? (
+        <div className="card">
+          <h2>📑 Informe Control Asistencia</h2>
+          <p className="muted" style={{ marginTop: 4 }}>
+            Genera el informe de actividades semanales del docente (cabecera institucional, cumplimiento
+            por grupo, registro de asistencia P/F por estudiante y observaciones) en formato
+            <b> Word</b> o <b>JSON</b>, con los datos de todos los grupos. Elige una semana del periodo
+            o un rango de fechas personalizado.
+          </p>
+          <InformeSemanal maxSemanas={maxSemanas} />
+        </div>
+      ) : vista === "tabla" ? (
         <>
           <div className="card">
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>

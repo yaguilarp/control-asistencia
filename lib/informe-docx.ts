@@ -33,10 +33,10 @@ const BORDE = { style: BorderStyle.SINGLE, size: 4, color: "6B7280" };
 const BORDES = { top: BORDE, bottom: BORDE, left: BORDE, right: BORDE, insideHorizontal: BORDE, insideVertical: BORDE };
 const FONT = "Corbel";
 const AZUL_USFX = "1F4E79";
-const ROJO_USFX = "C00000";
+
 
 const tr = (t: string, o: { bold?: boolean; color?: string; size?: number } = {}) =>
-  new TextRun({ text: t, bold: o.bold, color: o.color ?? "111827", font: FONT, size: o.size ?? 18 });
+  new TextRun({ text: t, bold: o.bold, color: o.color ?? "000000", font: FONT, size: o.size ?? 18 });
 const par = (t: string, o: { bold?: boolean; color?: string; size?: number; align?: (typeof AlignmentType)[keyof typeof AlignmentType]; before?: number; after?: number } = {}) =>
   new Paragraph({ alignment: o.align, spacing: { before: o.before ?? 0, after: o.after ?? 80 }, children: [tr(t, o)] });
 const linea = (paras: (Paragraph | null)[]) => paras.filter(Boolean) as Paragraph[];
@@ -126,11 +126,11 @@ export async function generarInformeDocx(inf: InformeDatos): Promise<Buffer> {
       new TableRow({
         tableHeader: true,
         children: [
-          txt("TEMA Y ÚLTIMO SUBTITULO AVANZADO", { bold: true, w: 26, align: AlignmentType.CENTER, shade: ROJO_USFX, color: "FFFFFF" }),
-          txt("N° DE GRUPO", { bold: true, w: 12, align: AlignmentType.CENTER, shade: ROJO_USFX, color: "FFFFFF" }),
-          txt("FECHA Y HORA", { bold: true, w: 16, align: AlignmentType.CENTER, shade: ROJO_USFX, color: "FFFFFF" }),
-          txt("N° PROMEDIO DE EST.", { bold: true, w: 20, align: AlignmentType.CENTER, shade: ROJO_USFX, color: "FFFFFF" }),
-          txt("ACTIVIDADES Y OBSERVACIONES", { bold: true, w: 26, align: AlignmentType.CENTER, shade: ROJO_USFX, color: "FFFFFF" }),
+          txt("TEMA Y ÚLTIMO SUBTITULO AVANZADO", { bold: true, w: 26, align: AlignmentType.CENTER, shade: "92D050" }),
+          txt("N° DE GRUPO", { bold: true, w: 12, align: AlignmentType.CENTER, shade: "92D050" }),
+          txt("FECHA Y HORA", { bold: true, w: 16, align: AlignmentType.CENTER, shade: "92D050" }),
+          txt("N° PROMEDIO DE EST.", { bold: true, w: 20, align: AlignmentType.CENTER, shade: "92D050" }),
+          txt("ACTIVIDADES Y OBSERVACIONES", { bold: true, w: 26, align: AlignmentType.CENTER, shade: "92D050" }),
         ],
       }),
       ...groups.map(g => new TableRow({
@@ -171,11 +171,11 @@ export async function generarInformeDocx(inf: InformeDatos): Promise<Buffer> {
   const observaciones = new Table({
     width: { size: 100, type: WidthType.PERCENTAGE },
     borders: BORDES,
-    rows: [new TableRow({ children: [celda([par("Observaciones dentro de clases:", { bold: true }), ...vacias(5)], { w: 100 })] })],
+    rows: [new TableRow({ children: [celda([par("Observaciones dentro de clases:", { bold: true, size: 20 }), ...vacias(5)], { w: 100 })] })],
   });
 
   // Registro de asistencia P/F por grupo (evidencia adjunta)
-  const thCel = (t: string) => celda([par(t, { bold: true, color: "FFFFFF", align: AlignmentType.CENTER })], { shade: ROJO_USFX });
+  const thCel = (t: string) => celda([par(t, { bold: true, color: "FFFFFF", align: AlignmentType.CENTER })], { shade: "2563EB" });
   const registros: (Table | Paragraph)[] = [];
   for (const g of groups) {
     registros.push(new Paragraph({
@@ -200,8 +200,8 @@ export async function generarInformeDocx(inf: InformeDatos): Promise<Buffer> {
             txt(String(i + 1), { align: AlignmentType.CENTER }),
             txt(e.cedula, { align: AlignmentType.CENTER }),
             txt(e.nombre),
-            ...e.valores.map(v => v === "F" ? txt("F", { bold: true, color: "FFFFFF", align: AlignmentType.CENTER, shade: ROJO_USFX }) : txt("P", { bold: true, color: "134E4A", align: AlignmentType.CENTER })),
-            txt(`${e.pct}%`, { bold: true, color: "134E4A", align: AlignmentType.CENTER, shade: "E2E8F0" }),
+            ...e.valores.map(v => v === "F" ? txt("F", { color: "DC2626", align: AlignmentType.CENTER, shade: "FEE2E2" }) : txt("P", { color: "16A34A", align: AlignmentType.CENTER, shade: "DCFCE7" })),
+            txt(`${e.pct}%`, { bold: true, color: "000000", align: AlignmentType.CENTER, shade: "EEF2FF" }),
           ],
         })),
         new TableRow({
@@ -246,7 +246,7 @@ export async function generarInformeDocx(inf: InformeDatos): Promise<Buffer> {
     styles: { default: { document: { run: { font: FONT, size: 20 } } } },
     sections: [{
       headers: { default: headerInstitucional },
-      properties: { page: { margin: { top: 720, bottom: 720, left: 720, right: 720 } } },
+      properties: { page: { size: { width: 12183, height: 17858 }, margin: { top: 1134, right: 851, bottom: 993, left: 851, header: 709, footer: 204 } } },
       children: [
         par("INFORME DE ACTIVIDADES ACADÉMICAS SEMANALES DEL", { bold: true, align: AlignmentType.CENTER, size: 24 }),
         par(inf.curso, { bold: true, align: AlignmentType.CENTER, size: 24, after: 200 }),

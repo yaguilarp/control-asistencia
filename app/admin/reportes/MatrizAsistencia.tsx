@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { accionCambiarAsistencia } from "@/lib/acciones";
 
 export type SesionMatriz = { id: number; numero: number; etiqueta: string; abierta: boolean; semanaN: number };
@@ -37,6 +37,22 @@ export default function MatrizAsistencia({
   const [q, setQ] = useState("");
   const [aviso, setAviso] = useState<{ texto: string; tipo: string } | null>(null);
   const [guardando, setGuardando] = useState<string | null>(null);
+  // Pantalla completa para la matriz (útil en proyector o pantalla compartida).
+  const contRef = useRef<HTMLDivElement>(null);
+  const [pantallaCompleta, setPantallaCompleta] = useState(false);
+
+  useEffect(() => {
+    const cambio = () => setPantallaCompleta(document.fullscreenElement === contRef.current);
+    document.addEventListener("fullscreenchange", cambio);
+    return () => document.removeEventListener("fullscreenchange", cambio);
+  }, []);
+
+  async function alternarPantallaCompleta() {
+    try {
+      if (document.fullscreenElement === contRef.current) await document.exitFullscreen();
+      else await contRef.current?.requestFullscreen();
+    } catch { /* el navegador puede rechazarlo según permisos */ }
+  }
 
   const busq = q.trim().toLowerCase();
   const filtradas = useMemo(
@@ -81,7 +97,7 @@ export default function MatrizAsistencia({
   }
 
   return (
-    <>
+    <div ref={contRef} className={"matriz-full" + (pantallaCompleta ? " pantalla-completa" : "")}>
       <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 10, flexWrap: "wrap" }}>
         <input
           type="search"
@@ -98,13 +114,16 @@ export default function MatrizAsistencia({
         {aviso && (
           <span style={{ color: aviso.tipo === "err" ? "var(--err)" : "var(--texto)", fontWeight: 600, fontSize: 12.5 }}>{aviso.texto}</span>
         )}
+        <button className="btn" onClick={alternarPantallaCompleta} title="Pantalla completa">
+          {pantallaCompleta ? "✕ Salir de pantalla completa" : "⛶ Pantalla completa"}
+        </button>
       </div>
       {filtradas.length === 0 ? (
         <p className="vacio">{datos.length === 0 ? "Sin estudiantes activos en este grupo." : "Sin coincidencias para la búsqueda."}</p>
       ) : (
         /* El scroll horizontal vive en este contenedor: position:sticky de las
            primeras 3 columnas se calcula respecto a él y funciona al desplazar. */
-        <div style={{ overflowX: "auto", marginTop: 6 }}>
+        <div className="matriz-scroll" style={{ overflowX: "auto", overflowY: "auto", marginTop: 6, maxHeight: pantallaCompleta ? "calc(100vh - 150px)" : undefined }}>
           <table className="tabla matriz matriz-edit">
             <thead>
               <tr>
@@ -160,7 +179,9 @@ export default function MatrizAsistencia({
         .matriz-edit thead th:nth-child(2){white-space:nowrap}
         .matriz-edit td.celda-edit{border-left:1px solid #e2e8f0}
         .matriz-edit td.celda-edit:hover{outline:2px solid var(--primario);outline-offset:-2px}
+        .matriz-full:fullscreen{background:#fff;padding:14px 18px;overflow:auto}
+        .matriz-full:fullscreen .matriz-scroll{max-height:calc(100vh - 120px)}
       `}</style>
-    </>
+      </div>
   );
 }

@@ -809,8 +809,8 @@ export async function reporteGrupo(grupoId: number) {
   const porEstudiante = (estudiantes ?? []).map(e => {
     const asist = (filas ?? []).filter(f => f.estudiante_id === e.id && COMPUTABLES.includes(f.estado)).length;
     const pct = sesiones?.length ? Math.round((asist * 100 / sesiones.length) * 100) / 100 : 0;
-    return { id: e.id, nombre: nombreCompleto(e), cedula: e.cedula, telefono: e.telefono ?? null, correo: e.correo ?? null, asistencias: asist, inasistencias: (sesiones?.length ?? 0) - asist, totalSesiones: sesiones?.length ?? 0, porcentaje: pct, elegible: (sesiones?.length ?? 0) > 0 && pct >= pol.umbral };
-  });
+    return { id: e.id, nombre: [e.apellido_paterno, e.apellido_materno, e.nombres].filter(Boolean).join(" "), cedula: e.cedula, telefono: e.telefono ?? null, correo: e.correo ?? null, asistencias: asist, inasistencias: (sesiones?.length ?? 0) - asist, totalSesiones: sesiones?.length ?? 0, porcentaje: pct, elegible: (sesiones?.length ?? 0) > 0 && pct >= pol.umbral };
+  }).sort((a, b) => a.nombre.localeCompare(b.nombre, "es", { sensitivity: "base" }));
   const conDatos = porEstudiante.filter(x => x.totalSesiones > 0);
   return {
     grupo: { id: g.id, codigo: g.codigo, nombre: g.nombre },
@@ -937,7 +937,7 @@ export async function matrizAsistencia(grupoId: number) {
       celdas, pctSemana,
       pctTotal: sesiones.length ? Math.round((presentes * 100) / sesiones.length) : 0,
     };
-  });
+  }).sort((a, b) => a.nombre.localeCompare(b.nombre, "es", { sensitivity: "base" }));
 
   return {
     grupo,
@@ -1066,8 +1066,8 @@ export async function informeRango(desdeKey: string, hastaKey: string, etiquetaI
         return f && f.estado !== "Ausente" ? "P" : "F";
       });
       const pCount = valores.filter(v => v === "P").length;
-      return { cedula: e.cedula, nombre: nombreCompleto(e), valores, pct: sesionesDia.length ? Math.round((pCount * 100) / sesionesDia.length) : 0 };
-    });
+      return { cedula: e.cedula, nombre: [e.apellido_paterno, e.apellido_materno, e.nombres].filter(Boolean).join(" "), valores, pct: sesionesDia.length ? Math.round((pCount * 100) / sesionesDia.length) : 0 };
+    }).sort((a, b) => a.nombre.localeCompare(b.nombre, "es", { sensitivity: "base" }));
 
     gruposOut.push({
       grupoMed: med[1],
